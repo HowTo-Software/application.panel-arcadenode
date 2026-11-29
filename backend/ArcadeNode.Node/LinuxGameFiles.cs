@@ -15,7 +15,7 @@ using Microsoft.Win32.SafeHandles;
 namespace ArcadeNode.Node;
 
 /// <summary>Opens game data relative to a trusted, dedicated Linux volume.</summary>
-public sealed class LinuxGameFiles : IDisposable
+public sealed partial class LinuxGameFiles : IDisposable
 {
     // Linux x86-64 and arm64 UAPI constants.
     private const int OpenAt2 = 437;
