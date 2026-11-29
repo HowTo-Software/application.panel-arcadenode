@@ -112,9 +112,9 @@ public sealed class FileUploadSessionsController(PanelDbContext db, NodeFileClie
         [FromQuery] long modified, CancellationToken token)
     {
         Response.Headers.CacheControl = "no-store";
-        if (!SecurityLimits.ValidGamePath(path) || size < 0 || size > GameFileTransfer.MaximumSessionBytes) return BadRequest();
         var (server, denied) = await AuthorizeAsync(serverId, token);
         if (denied is not null) return denied;
+        if (!SecurityLimits.ValidGamePath(path) || size < 0 || size > GameFileTransfer.MaximumSessionBytes) return BadRequest();
         if (!OwnsSession(sessionId, serverId, path, size, modified)) return Forbid();
         try { return StatusCode((int)await nodes.CancelUploadSessionAsync(server!.NodeId, serverId, sessionId, path, token)); }
         catch (HttpRequestException) { return StatusCode(StatusCodes.Status502BadGateway); }
