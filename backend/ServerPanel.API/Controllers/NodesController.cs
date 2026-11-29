@@ -3,9 +3,11 @@ using Microsoft.AspNetCore.Mvc;
 using ServerPanel.API.Common;
 using ServerPanel.API.DTOs;
 using ServerPanel.API.Services;
+using ServerPanel.API.Security.ApiKeys;
 
 namespace ServerPanel.API.Controllers;
 
+[ApiKeyAccess(ApiResources.Nodes, personal: false)]
 [ApiController]
 [Route("api/[controller]")]
 [Authorize(Roles = "Admin,SuperAdmin")]

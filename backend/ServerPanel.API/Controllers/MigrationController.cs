@@ -13,9 +13,11 @@ using ServerPanel.API.DTOs;
 using ServerPanel.API.Models;
 using ServerPanel.API.Security;
 using ServerPanel.API.Services;
+using ServerPanel.API.Security.ApiKeys;
 
 namespace ServerPanel.API.Controllers;
 
+[ApiKeyAccess(ApiResources.Migrations, personal: false)]
 [ApiController]
 [Route("api/admin/migrations/servers")]
 [Authorize(Roles = "Admin,SuperAdmin")]
