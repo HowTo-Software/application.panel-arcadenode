@@ -22,6 +22,7 @@ import {
   ArrowUpTrayIcon,
   ClipboardDocumentIcon,
   ChatBubbleLeftRightIcon,
+  PuzzlePieceIcon,
   UserGroupIcon,
 } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
@@ -29,6 +30,7 @@ import { AxiosError } from 'axios'
 import { serverService } from '@/services/api'
 import { ServerSchedules } from '@/components/ServerSchedules'
 import { ServerAssistant } from '@/components/ServerAssistant'
+import { ServerMods } from '@/components/ServerMods'
 import { useAuthStore } from '@/stores/authStore'
 import { getErrorMessage } from '@/lib/errorHandler'
 import { useLiveConsole } from '@/lib/useLiveConsole'
@@ -43,7 +45,7 @@ const ServerBackups = lazy(() => import('@/components/ServerBackups'))
 const ServerFiles = lazy(() => import('@/components/ServerFiles'))
 const ServerMembers = lazy(() => import('@/components/ServerMembers'))
 
-type Tab = 'console' | 'stats' | 'files' | 'backups' | 'schedules' | 'assistant' | 'settings' | 'members'
+type Tab = 'console' | 'stats' | 'files' | 'backups' | 'schedules' | 'mods' | 'assistant' | 'settings' | 'members'
 function serverAccessEnded(error: unknown) {
   const status = error instanceof AxiosError ? error.response?.status : undefined
   return status === 401 || status === 403 || status === 404
@@ -182,6 +184,7 @@ export default function ServerDetail() {
     files: can('file.read') || can('file.read-content') || can('file.create') || can('file.update') || can('file.archive') || can('file.delete'),
     backups: can('backup.read') || can('backup.create'),
     schedules: can('schedule.read') || can('schedule.create'),
+    mods: !!server && /zomboid/i.test(server.dockerImage) && (isAdmin || user?.id === server.ownerId),
     assistant: can('integration.ai'),
     settings: can('settings.rename'),
     members: can('user.read') || can('user.create') || can('user.update') || can('user.delete'),
@@ -305,6 +308,7 @@ export default function ServerDetail() {
     { id: 'files', name: 'Arquivos', icon: FolderIcon },
     { id: 'backups', name: 'Backups', icon: ArchiveBoxIcon },
     { id: 'schedules', name: 'Agendamentos', icon: ClockIcon },
+    { id: 'mods', name: 'Mods', icon: PuzzlePieceIcon },
     { id: 'assistant', name: 'Assistente', icon: ChatBubbleLeftRightIcon },
     { id: 'settings', name: 'Configurações', icon: Cog6ToothIcon },
     { id: 'members', name: 'Membros', icon: UserGroupIcon },
@@ -668,6 +672,7 @@ export default function ServerDetail() {
             </Suspense>
           )}
           {tab === 'schedules' && <ServerSchedules key={server.id} serverId={server.id} permissions={permissions} />}
+          {tab === 'mods' && <ServerMods server={server} />}
           {tab === 'assistant' && <ServerAssistant server={server} />}
           {tab === 'members' && <Suspense fallback={<p role="status">Carregando membros…</p>}>
             <ServerMembers key={server.id} serverId={server.id} sharedPermissions={permissions} />

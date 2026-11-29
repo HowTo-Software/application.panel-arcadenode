@@ -214,7 +214,28 @@ function cartridgeDetail(item: CartridgeListItem): CartridgeDetail {
   }
 }
 
+const demoWorkshopItems = [
+  { workshopId: '2200148440', name: "Brita's Weapon Pack", image: null, description: 'Mais de 100 armas novas, munição e acessórios para o seu servidor.',
+    tags: ['Build 41', 'Weapons'], subscriptions: 3181376, modIds: ['Brita'], modIdSource: 'workshop_description' },
+  { workshopId: '2392709985', name: "Tsar's Common Library 2.0", image: null, description: 'Biblioteca exigida por vários mods populares.',
+    tags: ['Build 41', 'Framework'], subscriptions: 4103397, modIds: ['tsarslib'], modIdSource: 'workshop_description' },
+  { workshopId: '2313387159', name: 'Hydrocraft', image: null, description: 'Centenas de itens, receitas e profissões.',
+    tags: ['Build 41'], subscriptions: 1200000, modIds: [], modIdSource: 'unknown' },
+]
+
+function readMods(path: string): unknown {
+  if (path.endsWith('/mods/workshop/lookup')) return { items: demoWorkshopItems.slice(0, 2), total: 2, page: 1, perPage: 30, direct: false }
+  if (path.endsWith('/mods/workshop/details')) return { items: demoWorkshopItems.slice(0, 2) }
+  if (path.endsWith('/mods/workshop/collection'))
+    return { collectionId: '1', name: 'Coleção de demonstração', total: 4, items: demoWorkshopItems, unavailableIds: ['999'] }
+  return {
+    supported: true, game: 'project_zomboid', configFound: true, searchEnabled: true, status: 'Stopped', canEdit: true,
+    workshopIds: ['2200148440', '2392709985'], modIds: ['tsarslib', 'Brita'], revision: 'a'.repeat(64),
+  }
+}
+
 function readPreview(path: string, directory?: string): unknown {
+  if (/^\/servers\/[^/]+\/mods(\/workshop\/(lookup|details|collection))?$/.test(path)) return readMods(path)
   const demoNestId = '00000000-0000-0000-0000-000000000002'
   const demoEggId = '00000000-0000-0000-0000-000000000003'
   if (path === '/admin/egg-catalog/nests') return [{ id: demoNestId, name: 'Minecraft', description: '', importedEggCount: 1 }]
@@ -311,7 +332,9 @@ export function enableDemo() {
   useAuthStore.setState({ user, token: null, isAuthenticated: true })
 
   api.defaults.adapter = async (config) => {
-    if (config.method?.toLowerCase() !== 'get') {
+    // Workshop lookups are reads even though two of them are POST requests.
+    const readsWorkshop = config.method?.toLowerCase() === 'post' && /\/mods\/workshop\/(details|collection)$/.test(config.url ?? '')
+    if (config.method?.toLowerCase() !== 'get' && !readsWorkshop) {
       throw new AxiosError(
         'Prévia visual: alterações e comandos estão desativados.',
         'ERR_DEMO_READONLY',

@@ -204,6 +204,59 @@ public sealed class NodeFileClient(IConfiguration configuration) : IDisposable
         }
     }
 
+    /// <summary>Reads named <c>Key=Value</c> lines from a game .ini file. The checksum guards a later write.</summary>
+    public async Task<(HttpStatusCode Status, Dictionary<string, string?>? Values, string? Sha256)> ReadIniAsync(Guid nodeId, Guid serverId,
+        string path, string[] keys, CancellationToken cancellationToken)
+    {
+        var connection = GetConnection(nodeId);
+        if (connection is null) return (HttpStatusCode.ServiceUnavailable, null, null);
+        var target = new Uri(connection.Origin, QueryHelpers.AddQueryString($"/v1/servers/{serverId:D}/files/ini",
+            new Dictionary<string, string?> { ["path"] = path, ["keys"] = string.Join(',', keys) }));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            using var response = await connection.Client.GetAsync(target, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (response.StatusCode != HttpStatusCode.OK)
+                return (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest ? response.StatusCode : HttpStatusCode.BadGateway, null, null);
+            if (response.Content.Headers.ContentLength is not (> 0 and <= 128 * 1024)) return (HttpStatusCode.BadGateway, null, null);
+            using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token), cancellationToken: timeout.Token);
+            var root = document.RootElement;
+            if (!root.TryGetProperty("values", out var values) || values.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("sha256", out var sha) || sha.GetString() is not { Length: 64 } hash)
+                return (HttpStatusCode.BadGateway, null, null);
+            var result = new Dictionary<string, string?>(StringComparer.Ordinal);
+            foreach (var item in values.EnumerateObject())
+                result[item.Name] = item.Value.ValueKind == JsonValueKind.String ? item.Value.GetString() : null;
+            return (HttpStatusCode.OK, result, hash);
+        }
+        catch (JsonException) { return (HttpStatusCode.BadGateway, null, null); }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return (HttpStatusCode.GatewayTimeout, null, null); }
+    }
+
+    /// <summary>Sets named keys in a game .ini file. 412 means the file changed since <paramref name="sha256"/> was read.</summary>
+    public async Task<HttpStatusCode> SetIniAsync(Guid nodeId, Guid serverId, string path, Dictionary<string, string> values,
+        string? sha256, CancellationToken cancellationToken)
+    {
+        var connection = GetConnection(nodeId);
+        if (connection is null) return HttpStatusCode.ServiceUnavailable;
+        var target = new Uri(connection.Origin, $"/v1/servers/{serverId:D}/files/ini");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        using var request = new HttpRequestMessage(HttpMethod.Put, target) { Content = JsonContent.Create(new { path, values, sha256 }) };
+        try
+        {
+            using var response = await connection.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            return response.StatusCode switch
+            {
+                HttpStatusCode.NoContent or HttpStatusCode.PreconditionFailed or HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotFound or
+                HttpStatusCode.BadRequest or HttpStatusCode.GatewayTimeout => response.StatusCode,
+                _ => HttpStatusCode.BadGateway
+            };
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return HttpStatusCode.GatewayTimeout; }
+    }
+
     public async Task<HttpStatusCode> EditTextAsync(Guid nodeId, Guid serverId, string path, string content, string sha256, CancellationToken token)
     {
         var connection = GetConnection(nodeId);

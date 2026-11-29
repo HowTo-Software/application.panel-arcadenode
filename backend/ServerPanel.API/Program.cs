@@ -222,6 +222,13 @@ try
     builder.Services.AddSingleton<EggRuntimeProfiles>();
     builder.Services.AddSingleton<ServerPanel.API.Services.Assistant.AssistantSettingsStore>();
     builder.Services.AddSingleton<LocalGameAssistant>();
+    builder.Services.AddMemoryCache();
+    builder.Services.AddSingleton<ServerPanel.API.Services.Mods.SteamWorkshopClient>();
+    builder.Services.AddHttpClient("SteamWorkshop", client => client.BaseAddress = new Uri("https://api.steampowered.com"))
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(5)
+        });
     builder.Services.AddScoped<ServerPanel.API.Services.Assistant.AssistantContextBuilder>();
     builder.Services.AddHttpClient("LocalAssistant").ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
     {
