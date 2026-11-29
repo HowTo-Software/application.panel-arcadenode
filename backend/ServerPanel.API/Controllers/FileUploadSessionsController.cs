@@ -31,9 +31,9 @@ public sealed class FileUploadSessionsController(PanelDbContext db, NodeFileClie
     public async Task<IActionResult> Open(Guid serverId, [FromBody] OpenUploadSession request, CancellationToken token)
     {
         Response.Headers.CacheControl = "no-store";
-        if (!SecurityLimits.ValidGamePath(request.Path) || request.Size < 0) return BadRequest();
         var (server, denied) = await AuthorizeAsync(serverId, token);
         if (denied is not null) return denied;
+        if (!SecurityLimits.ValidGamePath(request.Path) || request.Size < 0) return BadRequest();
         if (SessionId(serverId, request.Path, request.Size, request.Modified) is not { } sessionId)
             return StatusCode(StatusCodes.Status503ServiceUnavailable);
 
@@ -91,9 +91,9 @@ public sealed class FileUploadSessionsController(PanelDbContext db, NodeFileClie
         [FromQuery] long modified, CancellationToken token)
     {
         Response.Headers.CacheControl = "no-store";
-        if (!SecurityLimits.ValidGamePath(path) || size < 0 || size > GameFileTransfer.MaximumSessionBytes) return BadRequest();
         var (server, denied) = await AuthorizeAsync(serverId, token);
         if (denied is not null) return denied;
+        if (!SecurityLimits.ValidGamePath(path) || size < 0 || size > GameFileTransfer.MaximumSessionBytes) return BadRequest();
         if (!OwnsSession(sessionId, serverId, path, size, modified)) return Forbid();
 
         await using var lockScope = scopes.CreateAsyncScope();
