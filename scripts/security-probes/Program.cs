@@ -261,7 +261,7 @@ public static class Runner
                     !answer.GetProperty("runtimeIncluded").GetBoolean(), "Assistant answer or omitted runtime status was lost");
                 Assert(fixture.AssistantRequests.TryDequeue(out var request) && request.Uri?.Host == "local-assistant.invalid" &&
                     request.Uri.AbsolutePath == "/api/chat" && request.Body.Contains("synthetic-local:latest") &&
-                    request.Body.Contains("MemoryLimit") && !request.Body.Contains("untrusted.invalid") && !request.Body.Contains("other-model") &&
+                    request.Body.Contains("memory_mib") && !request.Body.Contains("untrusted.invalid") && !request.Body.Contains("other-model") &&
                     !request.Body.Contains("OwnerId") && !request.Body.Contains("EnvironmentVariables") && !request.Body.Contains("\"tools\""),
                     "Assistant leaked fields or accepted a client-provided provider");
                 using var chatRequest = JsonDocument.Parse(request.Body!);
@@ -322,10 +322,13 @@ public static class Runner
                     Assert(result.GetProperty("runtimeIncluded").GetBoolean() == included, "The answer reported the wrong telemetry state");
                     Assert(fixture.AssistantRequests.TryDequeue(out var request), "The local provider was not called");
                     using var payload = JsonDocument.Parse(request.Body!);
-                    var prompt = payload.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!;
-                    var begin = prompt.IndexOf('\n') + 1;
-                    var end = prompt.IndexOf("\n\nQuestion:\n", StringComparison.Ordinal);
-                    return JsonDocument.Parse(prompt[begin..end]);
+                    // The live sample travels on its own line of the system prompt; no line means no sample.
+                    var system = payload.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
+                    var marker = system.IndexOf("\nruntime_sample=", StringComparison.Ordinal);
+                    if (marker < 0) return JsonDocument.Parse("{\"Runtime\":null}");
+                    var begin = marker + "\nruntime_sample=".Length;
+                    var end = system.IndexOf('\n', begin);
+                    return JsonDocument.Parse("{\"Runtime\":" + system[begin..(end < 0 ? system.Length : end)] + "}");
                 }
             });
             await Check("Pterodactyl migration preserves ownership and releases only a verified, stopped destination", async () =>

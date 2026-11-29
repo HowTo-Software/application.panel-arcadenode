@@ -220,7 +220,9 @@ try
     if (builder.Configuration.GetValue("Backups:Enabled", !builder.Environment.IsEnvironment("Testing")))
         builder.Services.AddHostedService<BackupWorker>();
     builder.Services.AddSingleton<EggRuntimeProfiles>();
+    builder.Services.AddSingleton<ServerPanel.API.Services.Assistant.AssistantSettingsStore>();
     builder.Services.AddSingleton<LocalGameAssistant>();
+    builder.Services.AddScoped<ServerPanel.API.Services.Assistant.AssistantContextBuilder>();
     builder.Services.AddHttpClient("LocalAssistant").ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
     {
         AllowAutoRedirect = false, UseProxy = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(4)

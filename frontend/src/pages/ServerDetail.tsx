@@ -668,7 +668,7 @@ export default function ServerDetail() {
             </Suspense>
           )}
           {tab === 'schedules' && <ServerSchedules key={server.id} serverId={server.id} permissions={permissions} />}
-          {tab === 'assistant' && <ServerAssistant serverId={server.id} />}
+          {tab === 'assistant' && <ServerAssistant server={server} />}
           {tab === 'members' && <Suspense fallback={<p role="status">Carregando membros…</p>}>
             <ServerMembers key={server.id} serverId={server.id} sharedPermissions={permissions} />
           </Suspense>}

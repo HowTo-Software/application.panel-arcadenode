@@ -495,29 +495,6 @@ public class ServersController : ControllerBase
 
     public sealed record TextEdit(string? Content, string? Sha256);
 
-    [HttpPost("{id:guid}/assistant")]
-    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("assistant")]
-    public async Task<IActionResult> AskAssistant(Guid id, [FromBody] AssistantQuestion question,
-        [FromServices] LocalGameAssistant assistant, CancellationToken token)
-    {
-        var server = await _serverService.GetServerByIdAsync(id);
-        if (server is null) return NotFound();
-        var permission = question.IncludeRuntime ? ServerPermission.Assistant | ServerPermission.View : ServerPermission.Assistant;
-        if (!await CanAccessServerAsync(server, permission)) return Forbid();
-        if (string.IsNullOrWhiteSpace(question.Question)) return BadRequest();
-        Response.Headers.CacheControl = "no-store";
-        Func<CancellationToken, Task<ServerStatsDto?>>? observe = question.IncludeRuntime &&
-            !server.IsSuspended && !string.IsNullOrEmpty(server.ContainerId)
-            ? cancellation => _dockerService.GetContainerStatsAsync(id, cancellation)
-            : null;
-        var result = await assistant.AskAsync(server, question.Question.Trim(), observe, token);
-        return result.Answer is not null ? Ok(new { answer = result.Answer, runtimeIncluded = result.RuntimeIncluded }) : StatusCode(result.Status);
-    }
-
-    public sealed record AssistantQuestion(
-        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.StringLength(2000)] string Question,
-        bool IncludeRuntime = false);
-
     [HttpPost("{id:guid}/files/upload")]
     [RequestSizeLimit(GameFileTransfer.MaximumBytes)]
     [Consumes("application/octet-stream")]
