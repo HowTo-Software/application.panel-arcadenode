@@ -15,6 +15,8 @@ using ServerPanel.API.Data;
 using ServerPanel.API.Middleware;
 using ServerPanel.API.Models;
 using ServerPanel.API.Security;
+using ServerPanel.API.Security.ApiKeys;
+using Microsoft.AspNetCore.Authentication;
 using ServerPanel.API.Services;
 using ServerPanel.API.Diagnostics;
 
@@ -49,7 +51,7 @@ try
         options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(10);
         options.Limits.KeepAliveTimeout = TimeSpan.FromSeconds(30);
     });
-    builder.Services.AddControllers().AddJsonOptions(options =>
+    builder.Services.AddControllers(options => options.Filters.Add<ApiKeyAccessFilter>()).AddJsonOptions(options =>
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     builder.Services.AddExceptionHandler<ApiExceptionHandler>();
     builder.Services.AddProblemDetails();
@@ -159,7 +161,13 @@ try
     if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 48 || jwtKey.StartsWith("change-", StringComparison.OrdinalIgnoreCase))
         throw new InvalidOperationException("Set a random JWT key of at least 48 bytes using a secret file.");
     builder.Services.AddScoped<SessionValidator>();
-    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+    builder.Services.AddAuthentication(auth =>
+    {
+        auth.DefaultScheme = ApiKeyDefaults.Selector;
+        auth.DefaultChallengeScheme = ApiKeyDefaults.Selector;
+    })
+    .AddPolicyScheme(ApiKeyDefaults.Selector, null, policy => policy.ForwardDefaultSelector = ApiKeyDefaults.SelectScheme)
+    .AddJwtBearer(options =>
     {
         options.MapInboundClaims = false;
         options.TokenValidationParameters = new TokenValidationParameters
@@ -184,6 +192,7 @@ try
             }
         };
     });
+    builder.Services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyDefaults.Scheme, _ => { });
     builder.Services.AddAuthorization();
 
     static string ClientIp(HttpContext context) => context.Connection.RemoteIpAddress?.ToString() ?? "unknown";

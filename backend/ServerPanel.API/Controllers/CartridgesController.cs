@@ -3,12 +3,14 @@ using Microsoft.AspNetCore.Mvc;
 using ServerPanel.API.DTOs;
 using ServerPanel.API.Models;
 using ServerPanel.API.Services;
+using ServerPanel.API.Security.ApiKeys;
 
 namespace ServerPanel.API.Controllers;
 
+[ApiKeyAccess(ApiResources.Servers, personal: false)]
 [ApiController]
 [Route("api/[controller]")]
-[Authorize]
+[Authorize(Roles = "Admin,SuperAdmin")]
 public class CartridgesController : ControllerBase
 {
     private readonly ICartridgeService _cartridgeService;

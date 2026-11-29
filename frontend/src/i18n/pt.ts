@@ -190,4 +190,10 @@ export const pt: Record<string, string> = {
   "The Steam collection is unavailable, private or deleted.": "A coleção da Steam está indisponível, é privada ou foi excluída.",
   "Steam did not return the collection items.": "A Steam não devolveu os itens da coleção.",
   "This collection contains more than 500 items and cannot be imported in one request.": "Esta coleção tem mais de 500 itens e não pode ser importada de uma vez.",
+  "Invalid key name.": "Nome de chave inválido.",
+  "Use valid IP addresses or CIDR ranges (up to 20).": "Use endereços IP ou faixas CIDR válidos (até 20).",
+  "You have reached the limit of 25 API keys.": "Você atingiu o limite de 25 chaves de API.",
+  "Choose at least one valid resource with the level read or write.": "Escolha ao menos um recurso válido com o nível leitura ou escrita.",
+  "The limit of 100 application keys was reached.": "O limite de 100 chaves de aplicação foi atingido.",
+  "This API key is not allowed to do that.": "Esta chave de API não tem permissão para isso.",
 }

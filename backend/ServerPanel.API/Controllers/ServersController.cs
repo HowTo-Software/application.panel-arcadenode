@@ -8,9 +8,11 @@ using ServerPanel.API.DTOs;
 using ServerPanel.API.Models;
 using ServerPanel.API.Services;
 using ServerPanel.API.Security;
+using ServerPanel.API.Security.ApiKeys;
 
 namespace ServerPanel.API.Controllers;
 
+[ApiKeyAccess(ApiResources.Servers, personal: true)]
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]

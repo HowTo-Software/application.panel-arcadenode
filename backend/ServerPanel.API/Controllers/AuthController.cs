@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using ServerPanel.API.DTOs;
 using ServerPanel.API.Services;
 using ServerPanel.API.Diagnostics;
+using ServerPanel.API.Security.ApiKeys;
 
 namespace ServerPanel.API.Controllers;
 
@@ -65,6 +66,7 @@ public class AuthController : ControllerBase
     /// <summary>
     /// Get current authenticated user
     /// </summary>
+    [ApiKeyAccess(ApiResources.Account, personal: true)]
     [HttpGet("me")]
     [Authorize]
     [ProducesResponseType(typeof(UserDto), 200)]

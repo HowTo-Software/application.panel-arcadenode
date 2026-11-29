@@ -257,6 +257,54 @@ public sealed class NodeFileClient(IConfiguration configuration) : IDisposable
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return HttpStatusCode.GatewayTimeout; }
     }
 
+    public sealed record HardwareDisk(string Path, long TotalBytes, long FreeBytes);
+    public sealed record NodeHardwareReport(string? CpuModel, int LogicalCores, int? PhysicalCores, int? Sockets, double? CpuMhz,
+        long? MemoryTotalBytes, long? MemoryAvailableBytes, double[]? Load, IReadOnlyList<HardwareDisk> Disks,
+        string? OperatingSystem, string? Kernel, DateTime SampledAt);
+
+    /// <summary>Reads what the node's machine really has. Returns <c>null</c> when the node is not configured, too old or unreachable.</summary>
+    public async Task<NodeHardwareReport?> GetHardwareAsync(Guid nodeId, CancellationToken cancellationToken)
+    {
+        var connection = GetConnection(nodeId);
+        if (connection is null) return null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(8));
+        try
+        {
+            using var response = await connection.Client.GetAsync(new Uri(connection.Origin, "/v1/hardware"), HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength is not (> 0 and <= 64 * 1024)) return null;
+            using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token), cancellationToken: timeout.Token);
+            var root = document.RootElement;
+            var cpu = root.GetProperty("cpu");
+            long? memoryTotal = null, memoryAvailable = null;
+            if (root.TryGetProperty("memory", out var memory) && memory.ValueKind == JsonValueKind.Object)
+            {
+                memoryTotal = memory.GetProperty("totalBytes").GetInt64();
+                memoryAvailable = memory.GetProperty("availableBytes").GetInt64();
+            }
+            double[]? load = null;
+            if (root.TryGetProperty("load", out var loadElement) && loadElement.ValueKind == JsonValueKind.Object)
+                load = [loadElement.GetProperty("one").GetDouble(), loadElement.GetProperty("five").GetDouble(), loadElement.GetProperty("fifteen").GetDouble()];
+            var disks = root.GetProperty("disks").EnumerateArray()
+                .Select(item => new HardwareDisk(item.GetProperty("path").GetString() ?? "", item.GetProperty("totalBytes").GetInt64(), item.GetProperty("freeBytes").GetInt64()))
+                .Take(16).ToArray();
+            static int? OptionalInt(JsonElement element, string name) => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt32() : null;
+            return new NodeHardwareReport(
+                cpu.TryGetProperty("model", out var model) && model.ValueKind == JsonValueKind.String ? model.GetString() : null,
+                cpu.GetProperty("logicalCores").GetInt32(), OptionalInt(cpu, "physicalCores"), OptionalInt(cpu, "sockets"),
+                cpu.TryGetProperty("mhz", out var mhz) && mhz.ValueKind == JsonValueKind.Number ? mhz.GetDouble() : null,
+                memoryTotal, memoryAvailable, load, disks,
+                root.TryGetProperty("operatingSystem", out var os) && os.ValueKind == JsonValueKind.String ? os.GetString() : null,
+                root.TryGetProperty("kernel", out var kernel) && kernel.ValueKind == JsonValueKind.String ? kernel.GetString() : null,
+                root.GetProperty("sampledAt").GetDateTime());
+        }
+        catch (Exception error) when (error is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OperationCanceledException)
+        {
+            if (cancellationToken.IsCancellationRequested) throw;
+            return null;
+        }
+    }
+
     public async Task<HttpStatusCode> EditTextAsync(Guid nodeId, Guid serverId, string path, string content, string sha256, CancellationToken token)
     {
         var connection = GetConnection(nodeId);

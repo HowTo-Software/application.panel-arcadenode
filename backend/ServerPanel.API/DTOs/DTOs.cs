@@ -138,6 +138,37 @@ public record UpdateNodeRequest(
     int? DiskOverallocate
 );
 
+/// <summary>
+/// What a node really has next to what the panel has reserved on it. The "machine" figures come from the node
+/// agent (the kernel's view) and are <c>null</c> when the agent is not configured; "reserved" figures are the
+/// sums of the servers placed on the node.
+/// </summary>
+public record NodeHardwareDto(
+    Guid NodeId,
+    bool AgentAvailable,
+    DateTime SampledAt,
+    string? CpuModel,
+    int? LogicalCores,
+    int? PhysicalCores,
+    int? Sockets,
+    double? CpuMhz,
+    long? MemoryTotalBytes,
+    long? MemoryAvailableBytes,
+    long? DiskTotalBytes,
+    long? DiskFreeBytes,
+    double? Load1,
+    double? Load5,
+    double? Load15,
+    string? OperatingSystem,
+    string? Kernel,
+    string? DockerVersion,
+    int? Containers,
+    long MemoryReservedMiB,
+    long DiskReservedMiB,
+    long CpuReservedPercent,
+    int ServerCount
+);
+
 public record NodeDto(
     Guid Id,
     string Name,

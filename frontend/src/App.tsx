@@ -16,6 +16,7 @@ import NotFound from '@/pages/NotFound'
 import { useI18n } from '@/i18n'
 const Migrations = lazy(() => import('@/pages/admin/Migrations'))
 const DeployWizard = lazy(() => import('@/pages/admin/DeployWizard'))
+const ApiKeys = lazy(() => import('@/pages/admin/ApiKeys'))
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
@@ -29,6 +30,13 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
   if (!isAuthenticated) return <Navigate to="/login" />
   if (!isAdmin) return <Navigate to="/" />
   
+  return <>{children}</>
+}
+
+function SuperAdminRoute({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, user } = useAuthStore()
+  if (!isAuthenticated) return <Navigate to="/login" />
+  if (user?.role !== 'SuperAdmin') return <Navigate to="/" />
   return <>{children}</>
 }
 
@@ -95,6 +103,16 @@ function App() {
                 <DeployWizard />
               </Suspense>
             </AdminRoute>
+          }
+        />
+        <Route
+          path="admin/api"
+          element={
+            <SuperAdminRoute>
+              <Suspense fallback={<p role="status">{t('Carregando…')}</p>}>
+                <ApiKeys />
+              </Suspense>
+            </SuperAdminRoute>
           }
         />
       </Route>

@@ -9,9 +9,11 @@ using ServerPanel.API.Data;
 using ServerPanel.API.DTOs;
 using ServerPanel.API.Models;
 using ServerPanel.API.Services;
+using ServerPanel.API.Security.ApiKeys;
 
 namespace ServerPanel.API.Controllers;
 
+[ApiKeyAccess(ApiResources.Eggs, personal: false)]
 [ApiController]
 [Route("api/admin/egg-catalog")]
 [Authorize(Roles = "Admin,SuperAdmin")]
