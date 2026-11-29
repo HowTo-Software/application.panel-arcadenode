@@ -1,7 +1,10 @@
 import { AxiosError } from 'axios'
+import { getDiagnosticReference } from '@/lib/diagnostics'
 
+import { translate } from '@/i18n'
 interface ApiErrorResponse {
   message?: string
+  title?: string
   errors?: Record<string, string[]>
 }
 
@@ -9,10 +12,11 @@ interface ApiErrorResponse {
  * Extracts a user-friendly error message from an unknown caught error.
  * Handles AxiosError responses, native Error objects, and unknown types.
  */
-export function getErrorMessage(error: unknown, fallback = 'An unexpected error occurred'): string {
+export function getErrorMessage(error: unknown, fallback = translate('An unexpected error occurred')): string {
   if (error instanceof AxiosError) {
     const data = error.response?.data as ApiErrorResponse | undefined
-    return data?.message || error.message || fallback
+    const server = data?.message || data?.title
+    return (server ? translate(server) : error.message || fallback) + getDiagnosticReference(error)
   }
 
   if (error instanceof Error) {

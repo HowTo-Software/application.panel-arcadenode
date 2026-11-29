@@ -7,7 +7,9 @@ import { useAuthStore } from '@/stores/authStore'
 import { getErrorMessage } from '@/lib/errorHandler'
 import { usePageTitle } from '@/lib/usePageTitle'
 import { ArcadeNodeIcon } from '@/components/ArcadeNodeIcon'
+import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 
+import { useI18n } from '@/i18n'
 interface RegisterForm {
   username: string
   email: string
@@ -19,7 +21,8 @@ interface RegisterForm {
 }
 
 export default function Register() {
-  usePageTitle('Register')
+  const { t } = useI18n()
+  usePageTitle(t('Register'))
   const navigate = useNavigate()
   const login = useAuthStore((state) => state.login)
   const [isLoading, setIsLoading] = useState(false)
@@ -45,10 +48,10 @@ export default function Register() {
         data.lastName
       )
       login(response.token, response.user)
-      toast.success('Account created successfully!')
+      toast.success(t('Account created successfully!'))
       navigate('/')
     } catch (error) {
-      toast.error(getErrorMessage(error, 'Registration failed'))
+      toast.error(getErrorMessage(error, t('Registration failed')))
     } finally {
       setIsLoading(false)
     }
@@ -56,6 +59,7 @@ export default function Register() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-panel-darker px-4 py-8">
+      <div className="fixed right-4 top-4"><LanguageSwitcher /></div>
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <div className="flex justify-center mb-4">
@@ -63,70 +67,60 @@ export default function Register() {
               <ArcadeNodeIcon className="w-10 h-10 text-white" />
             </div>
           </div>
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-violet-400 to-fuchsia-400 bg-clip-text text-transparent">ArcadeNode</h1>
-          <p className="text-gray-400 mt-2">Create a new account</p>
+          <h1 className="text-3xl font-bold bg-gradient-to-r from-violet-400 to-fuchsia-400 bg-clip-text text-transparent">{t('ArcadeNode')}</h1>
+          <p className="text-gray-400 mt-2">{t('Create a new account')}</p>
         </div>
 
         <div className="bg-panel-card border border-panel-border rounded-xl p-6">
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">
-                Invite Code
-              </label>
+              <label className="block text-sm font-medium text-gray-300 mb-1">{t('Invite Code')}</label>
               <input
                 type="text"
                 {...register('inviteCode', {
-                  required: 'An invite code is required to register',
+                  required: t('An invite code is required to register'),
                 })}
                 className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 uppercase tracking-widest font-mono"
-                placeholder="ABCD1234"
+                placeholder={t('ABCD1234')}
                 maxLength={8}
               />
               {errors.inviteCode && (
                 <p className="mt-1 text-sm text-red-400">{errors.inviteCode.message}</p>
               )}
-              <p className="mt-1 text-xs text-gray-500">
-                Registration requires a valid invite code from an administrator.
-              </p>
+              <p className="mt-1 text-xs text-gray-500">{t('Registration requires a valid invite code from an administrator.')}</p>
             </div>
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-300 mb-1">
-                  First Name
-                </label>
+                <label className="block text-sm font-medium text-gray-300 mb-1">{t('First Name')}</label>
                 <input
                   type="text"
                   {...register('firstName')}
                   className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500"
-                  placeholder="John"
+                  placeholder={t('John')}
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-300 mb-1">
-                  Last Name
-                </label>
+                <label className="block text-sm font-medium text-gray-300 mb-1">{t('Last Name')}</label>
                 <input
                   type="text"
                   {...register('lastName')}
                   className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500"
-                  placeholder="Doe"
+                  placeholder={t('Doe')}
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">
-                Username
-              </label>
+              <label className="block text-sm font-medium text-gray-300 mb-1">{t('Username')}</label>
               <input
                 type="text"
                 {...register('username', {
-                  required: 'Username is required',
-                  minLength: { value: 3, message: 'Minimum 3 characters' },
+                  required: t('Username is required'),
+                  minLength: { value: 3, message: t('Minimum 3 characters') },
                 })}
                 className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500"
-                placeholder="johndoe"
+                placeholder={t('johndoe')}
               />
               {errors.username && (
                 <p className="mt-1 text-sm text-red-400">{errors.username.message}</p>
@@ -134,20 +128,18 @@ export default function Register() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">
-                Email
-              </label>
+              <label className="block text-sm font-medium text-gray-300 mb-1">{t('Email')}</label>
               <input
                 type="email"
                 {...register('email', {
-                  required: 'Email is required',
+                  required: t('Email is required'),
                   pattern: {
                     value: /^\S+@\S+$/i,
-                    message: 'Invalid email address',
+                    message: t('Invalid email address'),
                   },
                 })}
                 className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500"
-                placeholder="john@example.com"
+                placeholder={t('john@example.com')}
               />
               {errors.email && (
                 <p className="mt-1 text-sm text-red-400">{errors.email.message}</p>
@@ -155,14 +147,12 @@ export default function Register() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">
-                Password
-              </label>
+              <label className="block text-sm font-medium text-gray-300 mb-1">{t('Password')}</label>
               <input
                 type="password"
                 {...register('password', {
-                  required: 'Password is required',
-                  minLength: { value: 8, message: 'Minimum 8 characters' },
+                  required: t('Password is required'),
+                  minLength: { value: 8, message: t('Minimum 8 characters') },
                 })}
                 className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500"
                 placeholder="••••••••"
@@ -173,14 +163,12 @@ export default function Register() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">
-                Confirm Password
-              </label>
+              <label className="block text-sm font-medium text-gray-300 mb-1">{t('Confirm Password')}</label>
               <input
                 type="password"
                 {...register('confirmPassword', {
-                  required: 'Please confirm your password',
-                  validate: (value) => value === password || 'Passwords do not match',
+                  required: t('Please confirm your password'),
+                  validate: (value) => value === password || t('Passwords do not match'),
                 })}
                 className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500"
                 placeholder="••••••••"
@@ -195,15 +183,12 @@ export default function Register() {
               disabled={isLoading}
               className="w-full py-2 px-4 bg-primary-600 hover:bg-primary-700 disabled:bg-primary-800 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-colors"
             >
-              {isLoading ? 'Creating account...' : 'Create Account'}
+              {isLoading ? t('Creating account...') : t('Create Account')}
             </button>
           </form>
 
-          <p className="mt-4 text-center text-sm text-gray-400">
-            Already have an account?{' '}
-            <Link to="/login" className="text-primary-400 hover:text-primary-300">
-              Sign in
-            </Link>
+          <p className="mt-4 text-center text-sm text-gray-400">{t('Already have an account?')}{' '}
+            <Link to="/login" className="text-primary-400 hover:text-primary-300">{t('Sign in')}</Link>
           </p>
         </div>
       </div>
