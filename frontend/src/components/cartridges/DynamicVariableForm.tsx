@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { CartridgeVariable, CartridgeVariableGroup } from '@/types'
 
+import { useI18n } from '@/i18n'
 interface DynamicVariableFormProps {
   variables: CartridgeVariable[]
   groups?: CartridgeVariableGroup[]
@@ -18,6 +19,7 @@ export const DynamicVariableForm: React.FC<DynamicVariableFormProps> = ({
   errors = {},
   showAdvanced = false,
 }) => {
+  const { t } = useI18n()
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
     () => {
       const initial: Record<string, boolean> = {}
@@ -264,9 +266,7 @@ export const DynamicVariableForm: React.FC<DynamicVariableFormProps> = ({
             {variable.required && <span className="text-red-400 ml-1">*</span>}
           </label>
           {!variable.userEditable && (
-            <span className="text-xs text-gray-500 bg-panel-dark px-2 py-0.5 rounded">
-              Sistema
-            </span>
+            <span className="text-xs text-gray-500 bg-panel-dark px-2 py-0.5 rounded">{t('Sistema')}</span>
           )}
         </div>
 
@@ -343,7 +343,7 @@ export const DynamicVariableForm: React.FC<DynamicVariableFormProps> = ({
       {groupedVariables.ungrouped && groupedVariables.ungrouped.length > 0 && (
         <div className="space-y-4">
           {groups.length > 0 && (
-            <h3 className="font-medium text-white">Other Settings</h3>
+            <h3 className="font-medium text-white">{t('Other Settings')}</h3>
           )}
           {groupedVariables.ungrouped.map(renderVariable)}
         </div>
@@ -372,16 +372,15 @@ export const ResourceLimitSelector: React.FC<ResourceLimitDisplayProps> = ({
   values,
   onChange,
 }) => {
+  const { t } = useI18n()
   return (
     <div className="space-y-6">
       {memory && (
         <div className="space-y-2">
-          <label className="block text-sm font-medium text-gray-300">
-            Memory (RAM)
-          </label>
+          <label className="block text-sm font-medium text-gray-300">{t('Memory (RAM)')}</label>
           <div className="flex items-center gap-4">
             <input
-              aria-label="Memória em MB"
+              aria-label={t('Memória em MB')}
               type="range"
               min={memory.min}
               max={memory.max}
@@ -394,7 +393,7 @@ export const ResourceLimitSelector: React.FC<ResourceLimitDisplayProps> = ({
             />
             <div className="flex items-center gap-1 min-w-[100px]">
               <input
-                aria-label="Memória em MB"
+                aria-label={t('Memória em MB')}
                 type="number"
                 min={memory.min}
                 max={memory.max}
@@ -405,23 +404,19 @@ export const ResourceLimitSelector: React.FC<ResourceLimitDisplayProps> = ({
                 }
                 className="w-20 px-2 py-1 bg-panel-dark border border-panel-border rounded text-white text-sm text-center"
               />
-              <span className="text-gray-400 text-sm">MB</span>
+              <span className="text-gray-400 text-sm">{t('MB')}</span>
             </div>
           </div>
-          <p className="text-xs text-gray-500">
-            Min: {memory.min}MB | Max: {memory.max}MB
-          </p>
+          <p className="text-xs text-gray-500">{t('Min:')}{' '}{memory.min}{t('MB | Max:')}{' '}{memory.max}{t('MB')}</p>
         </div>
       )}
 
       {cpu && (
         <div className="space-y-2">
-          <label className="block text-sm font-medium text-gray-300">
-            CPU Limit
-          </label>
+          <label className="block text-sm font-medium text-gray-300">{t('CPU Limit')}</label>
           <div className="flex items-center gap-4">
             <input
-              aria-label="Limite de CPU"
+              aria-label={t('Limite de CPU')}
               type="range"
               min={cpu.min}
               max={cpu.max}
@@ -434,7 +429,7 @@ export const ResourceLimitSelector: React.FC<ResourceLimitDisplayProps> = ({
             />
             <div className="flex items-center gap-1 min-w-[80px]">
               <input
-                aria-label="Limite de CPU"
+                aria-label={t('Limite de CPU')}
                 type="number"
                 min={cpu.min}
                 max={cpu.max}
@@ -448,20 +443,17 @@ export const ResourceLimitSelector: React.FC<ResourceLimitDisplayProps> = ({
               <span className="text-gray-400 text-sm">%</span>
             </div>
           </div>
-          <p className="text-xs text-gray-500">
-            Min: {cpu.min}% | Max: {cpu.max}%
+          <p className="text-xs text-gray-500">{t('Min:')}{' '}{cpu.min}{t('% | Max:')}{' '}{cpu.max}%
           </p>
         </div>
       )}
 
       {disk && (
         <div className="space-y-2">
-          <label className="block text-sm font-medium text-gray-300">
-            Disk Space
-          </label>
+          <label className="block text-sm font-medium text-gray-300">{t('Disk Space')}</label>
           <div className="flex items-center gap-4">
             <input
-              aria-label="Disco em MB"
+              aria-label={t('Disco em MB')}
               type="range"
               min={disk.min}
               max={disk.min * 10}
@@ -474,7 +466,7 @@ export const ResourceLimitSelector: React.FC<ResourceLimitDisplayProps> = ({
             />
             <div className="flex items-center gap-1 min-w-[100px]">
               <input
-                aria-label="Disco em MB"
+                aria-label={t('Disco em MB')}
                 type="number"
                 min={disk.min}
                 value={values.disk}
@@ -483,12 +475,10 @@ export const ResourceLimitSelector: React.FC<ResourceLimitDisplayProps> = ({
                 }
                 className="w-20 px-2 py-1 bg-panel-dark border border-panel-border rounded text-white text-sm text-center"
               />
-              <span className="text-gray-400 text-sm">MB</span>
+              <span className="text-gray-400 text-sm">{t('MB')}</span>
             </div>
           </div>
-          <p className="text-xs text-gray-500">
-            Minimum: {disk.min}MB ({(disk.min / 1024).toFixed(1)}GB)
-          </p>
+          <p className="text-xs text-gray-500">{t('Minimum:')}{' '}{disk.min}{t('MB (')}{(disk.min / 1024).toFixed(1)}{t('GB)')}</p>
         </div>
       )}
     </div>

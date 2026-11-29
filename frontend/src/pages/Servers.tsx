@@ -6,8 +6,10 @@ import { useAuthStore } from '@/stores/authStore'
 import { usePageTitle } from '@/lib/usePageTitle'
 import ServerBrowser from '@/components/ServerBrowser'
 
+import { useI18n } from '@/i18n'
 export default function Servers() {
-  usePageTitle('Servidores')
+  const { t } = useI18n()
+  usePageTitle(t('Servidores'))
   const user = useAuthStore((state) => state.user)
   const query = useQuery({
     queryKey: ['servers'],
@@ -18,15 +20,13 @@ export default function Servers() {
     <div>
       <div className="page-heading">
         <div>
-          <div className="page-eyebrow">Seu workspace</div>
-          <h1>Servidores</h1>
-          <p>Encontre seu servidor e continue de onde parou.</p>
+          <div className="page-eyebrow">{t('Seu workspace')}</div>
+          <h1>{t('Servidores')}</h1>
+          <p>{t('Encontre seu servidor e continue de onde parou.')}</p>
         </div>
         {(user?.role === 'Admin' || user?.role === 'SuperAdmin') && (
           <Link className="button button-primary" to="/admin/deploy">
-            <PlusIcon />
-            Criar servidor
-          </Link>
+            <PlusIcon />{t('Criar servidor')}</Link>
         )}
       </div>
       <ServerBrowser

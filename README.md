@@ -18,6 +18,14 @@ Troubleshooting: [bilingual warning codes and failure map](docs/DIAGNOSTICS_PT-B
 
 ---
 
+## 🌐 Languages / Idiomas
+
+The panel is available in **Português (Brasil)** and **English**. The language follows the browser the first time and can be switched at any time with the **PT | EN** toggle (login page and top bar); the choice is remembered in the browser. Dates, numbers and sizes follow the selected language. The AI assistant answers in the language of the question, and its suggestions follow the interface language. Messages that the API returns are translated in the browser.
+
+O painel está disponível em **Português (Brasil)** e **English**. O idioma segue o navegador na primeira visita e pode ser trocado a qualquer momento pelo seletor **PT | EN** (tela de login e barra superior); a escolha fica salva no navegador. Datas, números e tamanhos seguem o idioma escolhido. O assistente de IA responde no idioma da pergunta e suas sugestões seguem o idioma da interface. As mensagens devolvidas pela API são traduzidas no navegador.
+
+**Adding or changing text (developers).** Write user-facing text in Portuguese inside `t('...')` (components use `const { t } = useI18n()`; code outside components uses `translate('...')`; module-level constants use `msg('...')` and render with `t(value)`), with `{name}` placeholders for values. Add the English text to `frontend/src/i18n/en.ts`. Messages the API writes in English go in `frontend/src/i18n/pt.ts`. `npm run i18n:check` fails, and so does `npm run build`, when a string has no translation.
+
 ## 🎮 Supported Games
 
 <table>

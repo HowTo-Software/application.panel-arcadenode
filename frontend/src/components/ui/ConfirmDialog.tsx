@@ -1,13 +1,14 @@
 import { useEffect, useId, useRef } from 'react'
 import { ExclamationTriangleIcon } from '@heroicons/react/24/outline'
 
+import { useI18n } from '@/i18n'
 export function ConfirmDialog({
   open,
   title,
   description,
   pending,
-  confirmLabel = 'Excluir servidor',
-  pendingLabel = 'Excluindo...',
+  confirmLabel,
+  pendingLabel,
   onCancel,
   onConfirm,
 }: {
@@ -20,6 +21,9 @@ export function ConfirmDialog({
   onCancel: () => void
   onConfirm: () => void
 }) {
+  const { t } = useI18n()
+  const confirmText = confirmLabel ?? t('Excluir servidor')
+  const pendingText = pendingLabel ?? t('Excluindo...')
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const descriptionId = useId()
@@ -49,15 +53,13 @@ export function ConfirmDialog({
           autoFocus
           disabled={pending}
           onClick={onCancel}
-        >
-          Cancelar
-        </button>
+        >{t('Cancelar')}</button>
         <button
           className="button button-danger"
           disabled={pending}
           onClick={onConfirm}
         >
-          {pending ? pendingLabel : confirmLabel}
+          {pending ? pendingText : confirmText}
         </button>
       </div>
     </dialog>

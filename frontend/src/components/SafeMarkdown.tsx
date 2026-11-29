@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { useI18n } from '@/i18n'
 
 /**
  * Renders the small subset of Markdown a support answer needs: paragraphs, headings, bullet and numbered lists,
@@ -82,16 +83,17 @@ function renderInline(text: string): ReactNode[] {
 
 function CodeBlock({ text, language }: { text: string; language: string }) {
   const [copied, setCopied] = useState(false)
+  const { t } = useI18n()
   return (
     <div className="my-3 overflow-hidden rounded-lg border border-panel-border bg-black/40">
       <div className="flex items-center justify-between border-b border-panel-border px-3 py-1 text-xs text-gray-400">
-        <span>{language || 'texto'}</span>
+        <span>{language || t('texto')}</span>
         <button type="button" className="hover:text-gray-100" onClick={() => {
           void navigator.clipboard?.writeText(text).then(() => {
             setCopied(true)
             window.setTimeout(() => setCopied(false), 1500)
           }).catch(() => undefined)
-        }}>{copied ? 'Copiado' : 'Copiar'}</button>
+        }}>{copied ? t('Copiado') : t('Copiar')}</button>
       </div>
       <pre className="overflow-x-auto p-3 text-xs leading-relaxed text-gray-200"><code>{text}</code></pre>
     </div>

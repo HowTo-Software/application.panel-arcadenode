@@ -41,6 +41,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import type { Server } from '@/types'
 
+import { useI18n, getLocale } from '@/i18n'
 const ServerBackups = lazy(() => import('@/components/ServerBackups'))
 const ServerFiles = lazy(() => import('@/components/ServerFiles'))
 const ServerMembers = lazy(() => import('@/components/ServerMembers'))
@@ -58,24 +59,23 @@ function formatBytes(bytes: number) {
     Math.floor(Math.log(bytes) / Math.log(1024)),
     units.length - 1
   )
-  return `${(bytes / 1024 ** index).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} ${units[index]}`
+  return `${(bytes / 1024 ** index).toLocaleString(getLocale(), { maximumFractionDigits: 1 })} ${units[index]}`
 }
 
 function ForceStopControl({ serverName, pending, onConfirm }: {
   serverName: string; pending: boolean; onConfirm: () => void
 }) {
+  const { t } = useI18n()
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button className="button button-secondary" disabled={pending} onClick={() => setOpen(true)}>
-        Forçar parada
-      </button>
+      <button className="button button-secondary" disabled={pending} onClick={() => setOpen(true)}>{t('Forçar parada')}</button>
       <ConfirmDialog
         open={open}
         pending={pending}
-        title="Forçar a parada do servidor?"
-        description={`O processo de ${serverName} será encerrado imediatamente. Alterações ainda não salvas podem ser perdidas.`}
-        confirmLabel="Forçar parada"
+        title={t('Forçar a parada do servidor?')}
+        description={t('O processo de {serverName} será encerrado imediatamente. Alterações ainda não salvas podem ser perdidas.', { serverName })}
+        confirmLabel={t('Forçar parada')}
         pendingLabel="Encerrando…"
         onCancel={() => setOpen(false)}
         onConfirm={() => { setOpen(false); onConfirm() }}
@@ -85,6 +85,7 @@ function ForceStopControl({ serverName, pending, onConfirm }: {
 }
 
 function ServerSettings({ server }: { server: Server }) {
+  const { t } = useI18n()
   const [name, setName] = useState(server.name)
   const [description, setDescription] = useState(server.description)
   const client = useQueryClient()
@@ -92,33 +93,29 @@ function ServerSettings({ server }: { server: Server }) {
     mutationFn: () =>
       serverService.update(server.id, { name: name.trim(), description }),
     onSuccess: () => {
-      toast.success('Configurações salvas')
+      toast.success(t('Configurações salvas'))
       void client.invalidateQueries({ queryKey: ['server', server.id] })
       void client.invalidateQueries({ queryKey: ['servers'] })
     },
     onError: (error) =>
       toast.error(
-        getErrorMessage(error, 'Não foi possível salvar as configurações')
+        getErrorMessage(error, t('Não foi possível salvar as configurações'))
       ),
   })
   return (
     <div className="surface-panel server-settings">
       <div className="panel-heading">
         <Cog6ToothIcon />
-        <h2>Configurações do servidor</h2>
+        <h2>{t('Configurações do servidor')}</h2>
       </div>
-      <p className="panel-description">
-        Personalize a identificação do seu servidor no painel.
-      </p>
+      <p className="panel-description">{t('Personalize a identificação do seu servidor no painel.')}</p>
       <form
         onSubmit={(event) => {
           event.preventDefault()
           mutation.mutate()
         }}
       >
-        <label className="field-label" htmlFor="server-name">
-          Nome do servidor
-        </label>
+        <label className="field-label" htmlFor="server-name">{t('Nome do servidor')}</label>
         <input
           id="server-name"
           className="form-input"
@@ -127,9 +124,7 @@ function ServerSettings({ server }: { server: Server }) {
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
-        <label className="field-label" htmlFor="server-description">
-          Descrição
-        </label>
+        <label className="field-label" htmlFor="server-description">{t('Descrição')}</label>
         <textarea
           id="server-description"
           className="form-input"
@@ -138,9 +133,7 @@ function ServerSettings({ server }: { server: Server }) {
           onChange={(event) => setDescription(event.target.value)}
         />
         <div className="form-footer">
-          <span>
-            Alterações nos limites são gerenciadas pela administração.
-          </span>
+          <span>{t('Alterações nos limites são gerenciadas pela administração.')}</span>
           <button
             className="button button-primary"
             disabled={
@@ -149,7 +142,7 @@ function ServerSettings({ server }: { server: Server }) {
               (name === server.name && description === server.description)
             }
           >
-            {mutation.isPending ? 'Salvando...' : 'Salvar alterações'}
+            {mutation.isPending ? t('Salvando...') : t('Salvar alterações')}
           </button>
         </div>
       </form>
@@ -158,6 +151,7 @@ function ServerSettings({ server }: { server: Server }) {
 }
 
 export default function ServerDetail() {
+  const { t } = useI18n()
   const { id = '' } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const client = useQueryClient()
@@ -190,7 +184,7 @@ export default function ServerDetail() {
     members: can('user.read') || can('user.create') || can('user.update') || can('user.delete'),
   }
   const tab = accessibleTabs[requestedTab] ? requestedTab : 'stats'
-  usePageTitle(server?.name || 'Servidor')
+  usePageTitle(server?.name || t('Servidor'))
   const statsQuery = useQuery({
     queryKey: ['server-stats', id, server?.status],
     queryFn: () => serverService.getStats(id),
@@ -232,42 +226,42 @@ export default function ServerDetail() {
       serverService.power(id, action),
     onSuccess: (result) => {
       if (result.success === false) {
-        toast.error('O servidor não confirmou a operação. Verifique os logs.')
+        toast.error(t('O servidor não confirmou a operação. Verifique os logs.'))
         return
       }
-      toast.success('Operação enviada ao servidor')
+      toast.success(t('Operação enviada ao servidor'))
       void client.invalidateQueries({ queryKey: ['server', id] })
       void client.invalidateQueries({ queryKey: ['server-stats', id] })
       void client.invalidateQueries({ queryKey: ['servers'] })
     },
     onError: (error) =>
       toast.error(
-        getErrorMessage(error, 'Não foi possível executar a operação')
+        getErrorMessage(error, t('Não foi possível executar a operação'))
       ),
   })
   const sendCommand = useMutation({
     mutationFn: () => serverService.sendCommand(id, command.trim()),
     onSuccess: (result) => {
       if (result.success === false) {
-        toast.error('Não foi possível enviar o comando')
+        toast.error(t('Não foi possível enviar o comando'))
         return
       }
       setCommand('')
       if (!liveEnabled || consoleStream.failed) void logsQuery.refetch()
     },
     onError: (error) =>
-      toast.error(getErrorMessage(error, 'Não foi possível enviar o comando')),
+      toast.error(getErrorMessage(error, t('Não foi possível enviar o comando'))),
   })
   const remove = useMutation({
     mutationFn: () => serverService.delete(id),
     onSuccess: () => {
-      toast.success('Servidor excluído')
+      toast.success(t('Servidor excluído'))
       void client.invalidateQueries({ queryKey: ['servers'] })
       navigate('/servers')
     },
     onError: (error) =>
       toast.error(
-        getErrorMessage(error, 'Não foi possível excluir o servidor')
+        getErrorMessage(error, t('Não foi possível excluir o servidor'))
       ),
   })
 
@@ -275,18 +269,16 @@ export default function ServerDetail() {
     return (
       <div className="empty-state">
         <ArrowPathIcon className="animate-spin" />
-        <h3>Carregando servidor...</h3>
+        <h3>{t('Carregando servidor...')}</h3>
       </div>
     )
   if (serverQuery.isError || !server)
     return (
       <div className="empty-state">
         <CubeIcon />
-        <h3>Não foi possível abrir o servidor</h3>
-        <p>Confira se o servidor existe e se você tem acesso a ele.</p>
-        <Link className="button button-secondary" to="/servers">
-          Voltar aos servidores
-        </Link>
+        <h3>{t('Não foi possível abrir o servidor')}</h3>
+        <p>{t('Confira se o servidor existe e se você tem acesso a ele.')}</p>
+        <Link className="button button-secondary" to="/servers">{t('Voltar aos servidores')}</Link>
       </div>
     )
 
@@ -303,15 +295,15 @@ export default function ServerDetail() {
         )
       : 0
   const tabs = [
-    { id: 'console', name: 'Console', icon: CommandLineIcon },
-    { id: 'stats', name: 'Estatísticas', icon: ChartBarIcon },
-    { id: 'files', name: 'Arquivos', icon: FolderIcon },
-    { id: 'backups', name: 'Backups', icon: ArchiveBoxIcon },
-    { id: 'schedules', name: 'Agendamentos', icon: ClockIcon },
-    { id: 'mods', name: 'Mods', icon: PuzzlePieceIcon },
-    { id: 'assistant', name: 'Assistente', icon: ChatBubbleLeftRightIcon },
-    { id: 'settings', name: 'Configurações', icon: Cog6ToothIcon },
-    { id: 'members', name: 'Membros', icon: UserGroupIcon },
+    { id: 'console', name: t('Console'), icon: CommandLineIcon },
+    { id: 'stats', name: t('Estatísticas'), icon: ChartBarIcon },
+    { id: 'files', name: t('Arquivos'), icon: FolderIcon },
+    { id: 'backups', name: t('Backups'), icon: ArchiveBoxIcon },
+    { id: 'schedules', name: t('Agendamentos'), icon: ClockIcon },
+    { id: 'mods', name: t('Mods'), icon: PuzzlePieceIcon },
+    { id: 'assistant', name: t('Assistente'), icon: ChatBubbleLeftRightIcon },
+    { id: 'settings', name: t('Configurações'), icon: Cog6ToothIcon },
+    { id: 'members', name: t('Membros'), icon: UserGroupIcon },
   ] as const
   const startedAt = stats?.startedAt ?? server.lastStartedAt
   const uptimeMinutes =
@@ -326,9 +318,7 @@ export default function ServerDetail() {
   return (
     <div className="server-detail-page">
       <Link to="/servers" className="text-button back-link">
-        <ArrowLeftIcon />
-        Todos os servidores
-      </Link>
+        <ArrowLeftIcon />{t('Todos os servidores')}</Link>
       <div className="server-detail-heading">
         <div className="server-detail-title">
           <div className={`detail-game-icon game-${game.key}`}>
@@ -347,7 +337,7 @@ export default function ServerDetail() {
               {server.identifier}
             </p>
             {runtime?.exitCode != null && runtime.exitCode !== 0 && !power.isPending && (
-              <p>{runtime.oomKilled ? 'O processo encerrou por falta de memória.' : `O processo encerrou com código ${runtime.exitCode}.`}</p>
+              <p>{runtime.oomKilled ? t('O processo encerrou por falta de memória.') : t('O processo encerrou com código {exitCode}.', { exitCode: runtime.exitCode })}</p>
             )}
           </div>
         </div>
@@ -361,9 +351,7 @@ export default function ServerDetail() {
             }
             onClick={() => power.mutate('start')}
           >
-            <PlayIcon />
-            Iniciar
-          </button>}
+            <PlayIcon />{t('Iniciar')}</button>}
           {can('control.restart') && <button
             className="button button-secondary"
             disabled={
@@ -373,25 +361,21 @@ export default function ServerDetail() {
             }
             onClick={() => power.mutate('restart')}
           >
-            <ArrowPathIcon />
-            Reiniciar
-          </button>}
+            <ArrowPathIcon />{t('Reiniciar')}</button>}
           {can('control.stop') && <button
             className="button button-danger"
             disabled={!containerActive || server.isSuspended || power.isPending}
             onClick={() => power.mutate('stop')}
           >
-            <StopIcon />
-            Parar
-          </button>}
+            <StopIcon />{t('Parar')}</button>}
           {canForceStop && <ForceStopControl key={server.id} serverName={server.name} pending={power.isPending}
             onConfirm={() => power.mutate('kill')} />}
         </div>
       </div>
       <div className="server-workspace">
         <aside className="server-sidebar">
-          <div className="server-sidebar-label">Gerenciar servidor</div>
-          <nav aria-label="Navegação do servidor">
+          <div className="server-sidebar-label">{t('Gerenciar servidor')}</div>
+          <nav aria-label={t('Navegação do servidor')}>
             {tabs.filter(({ id: tabId }) => accessibleTabs[tabId]).map(({ id: tabId, name, icon: Icon }) => (
               <button
                 key={tabId}
@@ -409,8 +393,7 @@ export default function ServerDetail() {
           </nav>
           <div className="server-sidebar-info">
             <CubeIcon />
-            <span>
-              Hospedado em<strong>{server.nodeName}</strong>
+            <span>{t('Hospedado em')}<strong>{server.nodeName}</strong>
             </span>
           </div>
           {isAdmin && (
@@ -419,14 +402,12 @@ export default function ServerDetail() {
               disabled={server.status !== 'Stopped'}
               title={
                 server.status !== 'Stopped'
-                  ? 'Pare o servidor antes de excluí-lo'
-                  : 'Excluir servidor'
+                  ? t('Pare o servidor antes de excluí-lo')
+                  : t('Excluir servidor')
               }
               onClick={() => setDeleteOpen(true)}
             >
-              <TrashIcon />
-              Excluir servidor
-            </button>
+              <TrashIcon />{t('Excluir servidor')}</button>
           )}
         </aside>
         <div className="server-workspace-content">
@@ -435,14 +416,11 @@ export default function ServerDetail() {
               <div className="server-resource-grid">
                 <div className="resource-mini">
                   <span>
-                    <CpuChipIcon />
-                    Memória
-                  </span>
+                    <CpuChipIcon />{t('Memória')}</span>
                   <strong>
                     {stats ? formatBytes(stats.memoryUsage) : '—'}
                     <small>
-                      / {(server.memoryLimit / 1024).toLocaleString('pt-BR')} GB
-                    </small>
+                      / {(server.memoryLimit / 1024).toLocaleString(getLocale())}{' '}{t('GB')}</small>
                   </strong>
                   <div className="resource-track">
                     <i style={{ width: `${memoryPercent}%` }} />
@@ -450,11 +428,9 @@ export default function ServerDetail() {
                 </div>
                 <div className="resource-mini">
                   <span>
-                    <ChartBarIcon />
-                    Processamento
-                  </span>
+                    <ChartBarIcon />{t('Processamento')}</span>
                   <strong>
-                    {stats ? `${stats.cpuUsage.toLocaleString('pt-BR')}%` : '—'}
+                    {stats ? `${stats.cpuUsage.toLocaleString(getLocale())}%` : '—'}
                     <small>/ {server.cpuLimit}%</small>
                   </strong>
                   <div className="resource-track">
@@ -467,9 +443,7 @@ export default function ServerDetail() {
                 </div>
                 <div className="resource-mini">
                   <span>
-                    <ClockIcon />
-                    Tempo online
-                  </span>
+                    <ClockIcon />{t('Tempo online')}</span>
                   <strong>
                     {server.status === 'Running'
                       ? `${Math.floor(uptimeMinutes / 60)}h ${uptimeMinutes % 60}m`
@@ -477,20 +451,20 @@ export default function ServerDetail() {
                   </strong>
                   <small>
                     {server.status === 'Running'
-                      ? 'Desde a última inicialização'
-                      : 'Servidor desligado'}
+                      ? t('Desde a última inicialização')
+                      : t('Servidor desligado')}
                   </small>
                 </div>
               </div>
               <section
                 className="console-panel"
-                aria-label="Console do servidor"
+                aria-label={t('Console do servidor')}
               >
                 <div className="console-toolbar">
                   <div>
                     <CommandLineIcon />
-                    <h2>Console</h2>
-                    <span>Saída do servidor</span>
+                    <h2>{t('Console')}</h2>
+                    <span>{t('Saída do servidor')}</span>
                   </div>
                   {can('websocket.connect') && <button
                     className="text-button"
@@ -499,7 +473,7 @@ export default function ServerDetail() {
                       else void logsQuery.refetch()
                     }}
                     disabled={!server.containerId || logsQuery.isFetching}
-                    aria-label="Atualizar console"
+                    aria-label={t('Atualizar console')}
                   >
                     <ArrowPathIcon
                       className={logsQuery.isFetching ? 'animate-spin' : ''}
@@ -510,13 +484,10 @@ export default function ServerDetail() {
                   ref={outputRef}
                   className="console-output"
                   role="log"
-                  aria-label="Logs do servidor"
+                  aria-label={t('Logs do servidor')}
                 >
                   {(consoleStream.failed || !liveEnabled) && logsQuery.isError ? (
-                    <p className="console-error">
-                      Não foi possível carregar os logs. Tente atualizar o
-                      console.
-                    </p>
+                    <p className="console-error">{t('Não foi possível carregar os logs. Tente atualizar o console.')}</p>
                   ) : logLines.length ? (
                     logLines.map((line, index) => (
                       <div
@@ -530,10 +501,10 @@ export default function ServerDetail() {
                   ) : (
                     <p className="console-placeholder">
                       {!server.containerId
-                        ? 'O contêiner ainda não foi criado.'
+                        ? t('O contêiner ainda não foi criado.')
                         : logsQuery.isLoading
-                          ? 'Conectando à saída do servidor...'
-                          : 'Aguardando saída do servidor...'}
+                          ? t('Conectando à saída do servidor...')
+                          : t('Aguardando saída do servidor...')}
                     </p>
                   )}
                 </div>}
@@ -546,13 +517,13 @@ export default function ServerDetail() {
                 >
                   <span>❯</span>
                   <input
-                    aria-label="Comando do servidor"
+                    aria-label={t('Comando do servidor')}
                     value={command}
                     onChange={(event) => setCommand(event.target.value)}
                     placeholder={
                       server.status === 'Running'
-                        ? 'Digite um comando para o servidor...'
-                        : 'Inicie o servidor para enviar comandos'
+                        ? t('Digite um comando para o servidor...')
+                        : t('Inicie o servidor para enviar comandos')
                     }
                     disabled={
                       server.status !== 'Running' ||
@@ -561,7 +532,7 @@ export default function ServerDetail() {
                     }
                   />
                   <button
-                    aria-label="Enviar comando"
+                    aria-label={t('Enviar comando')}
                     type="submit"
                     disabled={
                       !command.trim() ||
@@ -577,7 +548,7 @@ export default function ServerDetail() {
               <div className="connection-panel">
                 <GlobeAltIcon />
                 <div>
-                  <span>Endereço de conexão</span>
+                  <span>{t('Endereço de conexão')}</span>
                   <strong>{address}</strong>
                 </div>
                 <button
@@ -585,15 +556,13 @@ export default function ServerDetail() {
                   onClick={() => {
                     void navigator.clipboard
                       .writeText(address)
-                      .then(() => toast.success('Endereço copiado'))
+                      .then(() => toast.success(t('Endereço copiado')))
                       .catch(() =>
-                        toast.error('Não foi possível copiar o endereço')
+                        toast.error(t('Não foi possível copiar o endereço'))
                       )
                   }}
                 >
-                  <ClipboardDocumentIcon />
-                  Copiar endereço
-                </button>
+                  <ClipboardDocumentIcon />{t('Copiar endereço')}</button>
               </div>
             </>
           )}
@@ -601,47 +570,47 @@ export default function ServerDetail() {
             <section className="surface-panel">
               <div className="panel-heading">
                 <ChartBarIcon />
-                <h2>Estatísticas de recursos</h2>
+                <h2>{t('Estatísticas de recursos')}</h2>
               </div>
               <p className="panel-description">
                 {statsQuery.isError
-                  ? 'Não foi possível consultar as métricas. Tente novamente.'
+                  ? t('Não foi possível consultar as métricas. Tente novamente.')
                   : (runtime?.status ?? server.status) === 'Running'
-                    ? 'Leitura atual do servidor. Atualização a cada 5 segundos.'
-                    : 'As métricas ficam disponíveis enquanto o servidor está online.'}
+                    ? t('Leitura atual do servidor. Atualização a cada 5 segundos.')
+                    : t('As métricas ficam disponíveis enquanto o servidor está online.')}
               </p>
               <div className="stats-detail-grid">
                 {[
                   {
                     icon: CpuChipIcon,
-                    label: 'Memória em uso',
+                    label: t('Memória em uso'),
                     value: stats ? formatBytes(stats.memoryUsage) : '—',
                   },
                   {
                     icon: ChartBarIcon,
-                    label: 'Uso de CPU',
+                    label: t('Uso de CPU'),
                     value: stats
-                      ? `${stats.cpuUsage.toLocaleString('pt-BR')}%`
+                      ? `${stats.cpuUsage.toLocaleString(getLocale())}%`
                       : '—',
                   },
                   {
                     icon: CircleStackIcon,
-                    label: 'Leitura e escrita em disco',
+                    label: t('Leitura e escrita em disco'),
                     value: stats ? formatBytes(stats.blockIoBytes) : '—',
                   },
                   {
                     icon: CircleStackIcon,
-                    label: 'Ocupação do volume',
+                    label: t('Ocupação do volume'),
                     value: storageQuery.data ? formatBytes(storageQuery.data.allocatedBytes) : '—',
                   },
                   {
                     icon: ArrowDownTrayIcon,
-                    label: 'Tráfego recebido',
+                    label: t('Tráfego recebido'),
                     value: stats ? formatBytes(stats.networkRxBytes) : '—',
                   },
                   {
                     icon: ArrowUpTrayIcon,
-                    label: 'Tráfego enviado',
+                    label: t('Tráfego enviado'),
                     value: stats ? formatBytes(stats.networkTxBytes) : '—',
                   },
                 ].map(({ icon: Icon, label, value }) => (
@@ -659,14 +628,14 @@ export default function ServerDetail() {
           )}
           {accessibleTabs.files && (tab === 'files' || openedFileServer === server.id) && (
             <div hidden={tab !== 'files'}>
-              <Suspense fallback={<p role="status" className="text-sm text-gray-400">Carregando arquivos…</p>}>
+              <Suspense fallback={<p role="status" className="text-sm text-gray-400">{t('Carregando arquivos…')}</p>}>
                 <ServerFiles key={server.id} serverId={server.id} visible={tab === 'files'} suspended={server.isSuspended}
                   stopped={server.status === 'Stopped'} permissions={permissions} />
               </Suspense>
             </div>
           )}
           {tab === 'backups' && (
-            <Suspense fallback={<p role="status" className="text-sm text-gray-400">Carregando backups…</p>}>
+            <Suspense fallback={<p role="status" className="text-sm text-gray-400">{t('Carregando backups…')}</p>}>
               <ServerBackups key={server.id} serverId={server.id} permissions={permissions}
                 canCreate={!server.isSuspended && server.status === 'Stopped' && !!server.containerId} />
             </Suspense>
@@ -674,7 +643,7 @@ export default function ServerDetail() {
           {tab === 'schedules' && <ServerSchedules key={server.id} serverId={server.id} permissions={permissions} />}
           {tab === 'mods' && <ServerMods server={server} />}
           {tab === 'assistant' && <ServerAssistant server={server} />}
-          {tab === 'members' && <Suspense fallback={<p role="status">Carregando membros…</p>}>
+          {tab === 'members' && <Suspense fallback={<p role="status">{t('Carregando membros…')}</p>}>
             <ServerMembers key={server.id} serverId={server.id} sharedPermissions={permissions} />
           </Suspense>}
         </div>
@@ -682,8 +651,8 @@ export default function ServerDetail() {
       <ConfirmDialog
         open={deleteOpen}
         pending={remove.isPending}
-        title="Excluir este servidor?"
-        description={`O servidor ${server.name} será removido do painel. Esta ação é permanente. Faça um backup dos arquivos antes de continuar.`}
+        title={t('Excluir este servidor?')}
+        description={t('O servidor {name} será removido do painel. Esta ação é permanente. Faça um backup dos arquivos antes de continuar.', { name: server.name })}
         onCancel={() => setDeleteOpen(false)}
         onConfirm={() => remove.mutate()}
       />

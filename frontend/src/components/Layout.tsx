@@ -27,8 +27,11 @@ import {
 } from '@heroicons/react/24/outline'
 import { useAuthStore } from '@/stores/authStore'
 import { ArcadeNodeIcon } from '@/components/ArcadeNodeIcon'
+import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 
+import { useI18n } from '@/i18n'
 export default function Layout() {
+  const { t } = useI18n()
   const { user, logout } = useAuthStore()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -40,13 +43,13 @@ export default function Layout() {
     import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE === 'true'
   const adminPage = pathname.startsWith('/admin')
   const links = [
-    { to: '/', label: 'Visão geral', icon: Squares2X2Icon, end: true },
-    { to: '/servers', label: 'Servidores', icon: ServerStackIcon, end: false },
+    { to: '/', label: t('Visão geral'), icon: Squares2X2Icon, end: true },
+    { to: '/servers', label: t('Servidores'), icon: ServerStackIcon, end: false },
     ...(isAdmin
       ? [
           {
             to: '/admin/nodes',
-            label: 'Administração',
+            label: t('Administração'),
             icon: AdjustmentsHorizontalIcon,
             end: false,
           },
@@ -55,22 +58,19 @@ export default function Layout() {
   ]
   return (
     <div className="app-shell">
-      <a className="skip-link" href="#main-content">
-        Ir para o conteúdo
-      </a>
+      <a className="skip-link" href="#main-content">{t('Ir para o conteúdo')}</a>
       <header className="app-header">
         <div className="header-inner">
-          <Link to="/" className="brand" aria-label="ArcadeNode — início">
+          <Link to="/" className="brand" aria-label={t('ArcadeNode — início')}>
             <span className="brand-mark">
               <ArcadeNodeIcon className="h-6 w-6" />
             </span>
-            <span>
-              Arcade<span className="brand-light">Node</span>
-              <small>by HowToo Software</small>
+            <span>{t('Arcade')}<span className="brand-light">{t('Node')}</span>
+              <small>{t('by HowToo Software')}</small>
             </span>
           </Link>
           <span className="header-divider" />
-          <nav className="primary-nav" aria-label="Navegação principal">
+          <nav className="primary-nav" aria-label={t('Navegação principal')}>
             {links.map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}
@@ -88,14 +88,13 @@ export default function Layout() {
           <div className="header-actions">
             {isDemo && (
               <span className="preview-chip">
-                <span />
-                Prévia
-              </span>
+                <span />{t('Prévia')}</span>
             )}
+            <LanguageSwitcher />
             <Link
               to="/settings"
               className="account-link"
-              aria-label="Configurações da conta"
+              aria-label={t('Configurações da conta')}
             >
               <span className="avatar">
                 {(user?.firstName || user?.username || 'A')
@@ -109,15 +108,15 @@ export default function Layout() {
             </Link>
             <button
               className="icon-button logout-button"
-              aria-label="Sair da conta"
-              title="Sair da conta"
+              aria-label={t('Sair da conta')}
+              title={t('Sair da conta')}
               disabled={isLoggingOut}
               onClick={async () => {
                 setIsLoggingOut(true)
                 try {
                   if (!isDemo) await authService.logout()
                 } catch {
-                  toast.error('Não foi possível encerrar a sessão. Tente novamente.')
+                  toast.error(t('Não foi possível encerrar a sessão. Tente novamente.'))
                   setIsLoggingOut(false)
                   return
                 }
@@ -131,7 +130,7 @@ export default function Layout() {
             </button>
             <button
               className="icon-button mobile-menu-toggle"
-              aria-label={menuOpen ? 'Fechar navegação' : 'Abrir navegação'}
+              aria-label={menuOpen ? t('Fechar navegação') : t('Abrir navegação')}
               aria-expanded={menuOpen}
               aria-controls="mobile-navigation"
               onClick={() => setMenuOpen(!menuOpen)}
@@ -145,7 +144,7 @@ export default function Layout() {
         <nav
           id="mobile-navigation"
           className="mobile-navigation"
-          aria-label="Navegação móvel"
+          aria-label={t('Navegação móvel')}
         >
           {links.map(({ to, label, icon: Icon }) => (
             <Link to={to} key={to} onClick={() => setMenuOpen(false)}>
@@ -154,55 +153,42 @@ export default function Layout() {
             </Link>
           ))}
           <Link to="/settings" onClick={() => setMenuOpen(false)}>
-            <Cog6ToothIcon />
-            Minha conta
-          </Link>
+            <Cog6ToothIcon />{t('Minha conta')}</Link>
         </nav>
       )}
       <div className="workspace-bar">
         <div className="workspace-inner">
           <span className="workspace-label">
-            <CommandLineIcon />
-            Workspace <span>/</span>{' '}
+            <CommandLineIcon />{t('Workspace')}{' '}<span>/</span>{' '}
             <strong>
               {adminPage
-                ? 'Administração'
+                ? t('Administração')
                 : pathname.startsWith('/servers/')
-                  ? 'Gerenciar servidor'
+                  ? t('Gerenciar servidor')
                   : pathname === '/settings'
-                    ? 'Minha conta'
-                    : 'Painel de controle'}
+                    ? t('Minha conta')
+                    : t('Painel de controle')}
             </strong>
           </span>
           <span className="workspace-note">
             {isDemo
-              ? 'Ambiente de demonstração'
-              : 'Gerenciamento de servidores de jogos'}
+              ? t('Ambiente de demonstração')
+              : t('Gerenciamento de servidores de jogos')}
           </span>
         </div>
       </div>
       {adminPage && (
-        <nav className="admin-subnav content-width" aria-label="Administração">
+        <nav className="admin-subnav content-width" aria-label={t('Administração')}>
           <NavLink to="/admin/nodes">
-            <CubeIcon />
-            Nós de hospedagem
-          </NavLink>
+            <CubeIcon />{t('Nós de hospedagem')}</NavLink>
           <NavLink to="/admin/users">
-            <UsersIcon />
-            Usuários e convites
-          </NavLink>
+            <UsersIcon />{t('Usuários e convites')}</NavLink>
           <NavLink to="/admin/eggs">
-            <DocumentTextIcon />
-            Eggs e categorias
-          </NavLink>
+            <DocumentTextIcon />{t('Eggs e categorias')}</NavLink>
           <NavLink to="/admin/migrations">
-            <ArrowsRightLeftIcon />
-            Migrações
-          </NavLink>
+            <ArrowsRightLeftIcon />{t('Migrações')}</NavLink>
           <NavLink to="/admin/deploy">
-            <PlusIcon />
-            Criar servidor
-          </NavLink>
+            <PlusIcon />{t('Criar servidor')}</NavLink>
         </nav>
       )}
       <main
@@ -213,13 +199,11 @@ export default function Layout() {
       </main>
       <footer className="app-footer content-width">
         <span>
-          <ArcadeNodeIcon className="h-4 w-4" />
-          ArcadeNode <span className="footer-separator">/</span> HowToo Software
-        </span>
+          <ArcadeNodeIcon className="h-4 w-4" />{t('ArcadeNode')}{' '}<span className="footer-separator">/</span>{' '}{t('HowToo Software')}</span>
         <span>
           {isDemo
-            ? 'Prévia com dados fictícios. Operações reais desativadas.'
-            : 'Seu próximo mundo começa aqui.'}
+            ? t('Prévia com dados fictícios. Operações reais desativadas.')
+            : t('Seu próximo mundo começa aqui.')}
         </span>
       </footer>
     </div>

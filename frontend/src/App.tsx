@@ -13,6 +13,7 @@ import Eggs from '@/pages/admin/Eggs'
 import Settings from '@/pages/Settings'
 import NotFound from '@/pages/NotFound'
 
+import { useI18n } from '@/i18n'
 const Migrations = lazy(() => import('@/pages/admin/Migrations'))
 const DeployWizard = lazy(() => import('@/pages/admin/DeployWizard'))
 
@@ -32,6 +33,7 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
 }
 
 function App() {
+  const { t } = useI18n()
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
@@ -79,7 +81,7 @@ function App() {
           path="admin/migrations"
           element={
             <AdminRoute>
-              <Suspense fallback={<p role="status">Carregando migrações…</p>}>
+              <Suspense fallback={<p role="status">{t('Carregando migrações…')}</p>}>
                 <Migrations />
               </Suspense>
             </AdminRoute>
@@ -89,7 +91,7 @@ function App() {
           path="admin/deploy"
           element={
             <AdminRoute>
-              <Suspense fallback={<p role="status">Carregando criação de servidor…</p>}>
+              <Suspense fallback={<p role="status">{t('Carregando criação de servidor…')}</p>}>
                 <DeployWizard />
               </Suspense>
             </AdminRoute>

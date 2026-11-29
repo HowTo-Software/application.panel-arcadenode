@@ -17,8 +17,10 @@ import {
 import clsx from 'clsx'
 import { usePageTitle } from '@/lib/usePageTitle'
 
+import { useI18n, getLocale } from '@/i18n'
 export default function Nodes() {
-  usePageTitle('Nós de hospedagem')
+  const { t } = useI18n()
+  usePageTitle(t('Nós de hospedagem'))
   const queryClient = useQueryClient()
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(
@@ -40,10 +42,10 @@ export default function Nodes() {
       setShowCreateModal(false)
       reset()
       setConnectionResult(null)
-      toast.success('Nó cadastrado')
+      toast.success(t('Nó cadastrado'))
     },
     onError: (error: unknown) => {
-      toast.error(getErrorMessage(error, 'Não foi possível cadastrar o nó'))
+      toast.error(getErrorMessage(error, t('Não foi possível cadastrar o nó')))
     },
   })
 
@@ -51,10 +53,10 @@ export default function Nodes() {
     mutationFn: nodeService.delete,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['nodes'] })
-      toast.success('Nó excluído')
+      toast.success(t('Nó excluído'))
     },
     onError: (error: unknown) => {
-      toast.error(getErrorMessage(error, 'Não foi possível excluir o nó'))
+      toast.error(getErrorMessage(error, t('Não foi possível excluir o nó')))
     },
   })
 
@@ -63,13 +65,13 @@ export default function Nodes() {
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['nodes'] })
       if (result.success) {
-        toast.success(`Node is online! Docker ${result.dockerVersion}`)
+        toast.success(t('Node is online! Docker {dockerVersion}', { dockerVersion: result.dockerVersion ?? '' }))
       } else {
         toast.error(result.message)
       }
     },
     onError: (error: unknown) => {
-      toast.error(getErrorMessage(error, 'Não foi possível testar a conexão'))
+      toast.error(getErrorMessage(error, t('Não foi possível testar a conexão')))
     },
   })
 
@@ -80,14 +82,14 @@ export default function Nodes() {
       const result = await nodeService.testConnection(dockerEndpoint)
       setConnectionResult(result)
       if (result.success) {
-        toast.success('Conexão estabelecida')
+        toast.success(t('Conexão estabelecida'))
       } else {
         toast.error(result.message)
       }
     } catch (error) {
       setConnectionResult({
         success: false,
-        message: getErrorMessage(error, 'Não foi possível testar a conexão'),
+        message: getErrorMessage(error, t('Não foi possível testar a conexão')),
         dockerVersion: null,
         operatingSystem: null,
         containerCount: null,
@@ -95,7 +97,7 @@ export default function Nodes() {
         memoryAvailable: null,
         logicalCpuCount: null,
       })
-      toast.error('Não foi possível testar a conexão')
+      toast.error(t('Não foi possível testar a conexão'))
     } finally {
       setTestingConnection(false)
     }
@@ -155,16 +157,14 @@ export default function Nodes() {
     <div>
       <div className="page-heading">
         <div>
-          <h1>Nós de hospedagem</h1>
-          <p>Gerencie a infraestrutura que mantém seus servidores online.</p>
+          <h1>{t('Nós de hospedagem')}</h1>
+          <p>{t('Gerencie a infraestrutura que mantém seus servidores online.')}</p>
         </div>
         <button
           onClick={() => setShowCreateModal(true)}
           className="button button-primary"
         >
-          <PlusIcon className="h-5 w-5" />
-          Adicionar nó
-        </button>
+          <PlusIcon className="h-5 w-5" />{t('Adicionar nó')}</button>
       </div>
 
       {nodes && nodes.length > 0 ? (
@@ -192,7 +192,7 @@ export default function Nodes() {
                     onClick={() => testNodeMutation.mutate(node.id)}
                     disabled={testNodeMutation.isPending}
                     className="p-2 text-gray-400 hover:text-blue-400 hover:bg-blue-500/10 rounded-lg transition-colors disabled:opacity-50"
-                    title="Testar conexão"
+                    title={t('Testar conexão')}
                   >
                     <SignalIcon
                       className={clsx(
@@ -207,8 +207,8 @@ export default function Nodes() {
                     className="p-2 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     title={
                       node.serverCount > 0
-                        ? 'Cannot delete node with servers'
-                        : 'Delete node'
+                        ? t('Cannot delete node with servers')
+                        : t('Delete node')
                     }
                   >
                     <TrashIcon className="h-5 w-5" />
@@ -218,33 +218,31 @@ export default function Nodes() {
 
               <div className="space-y-3 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Status</span>
+                  <span className="text-gray-400">{t('Status')}</span>
                   <span
                     className={
                       node.isOnline ? 'text-green-400' : 'text-red-400'
                     }
                   >
-                    {node.isOnline ? 'Online' : 'Offline'}
+                    {node.isOnline ? t('Online') : t('Offline')}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Servidores</span>
+                  <span className="text-gray-400">{t('Servidores')}</span>
                   <span className="text-gray-300">{node.serverCount}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Memória</span>
+                  <span className="text-gray-400">{t('Memória')}</span>
                   <span className="text-gray-300">
-                    {node.allocatedMemory} / {node.totalMemory || '∞'} MB
-                  </span>
+                    {node.allocatedMemory} / {node.totalMemory || '∞'}{' '}{t('MB')}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Disco</span>
+                  <span className="text-gray-400">{t('Disco')}</span>
                   <span className="text-gray-300">
-                    {node.allocatedDisk} / {node.totalDisk || '∞'} MB
-                  </span>
+                    {node.allocatedDisk} / {node.totalDisk || '∞'}{' '}{t('MB')}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Porta do agente</span>
+                  <span className="text-gray-400">{t('Porta do agente')}</span>
                   <span className="text-gray-300">{node.daemonPort}</span>
                 </div>
               </div>
@@ -258,19 +256,13 @@ export default function Nodes() {
       ) : (
         <div className="bg-panel-card border border-panel-border rounded-xl p-12 text-center">
           <CubeIcon className="h-16 w-16 text-gray-600 mx-auto mb-4" />
-          <h3 className="text-lg font-medium text-white mb-2">
-            Nenhum nó cadastrado
-          </h3>
-          <p className="text-gray-400 mb-6">
-            Create your first node to start deploying servers
-          </p>
+          <h3 className="text-lg font-medium text-white mb-2">{t('Nenhum nó cadastrado')}</h3>
+          <p className="text-gray-400 mb-6">{t('Create your first node to start deploying servers')}</p>
           <button
             onClick={() => setShowCreateModal(true)}
             className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white font-medium rounded-lg transition-colors"
           >
-            <PlusIcon className="h-5 w-5" />
-            Adicionar nó
-          </button>
+            <PlusIcon className="h-5 w-5" />{t('Adicionar nó')}</button>
         </div>
       )}
 
@@ -278,19 +270,13 @@ export default function Nodes() {
       {showDeleteConfirm && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 backdrop-blur-sm">
           <div className="bg-panel-card border border-panel-border rounded-xl p-6 max-w-md mx-4 shadow-2xl">
-            <h3 className="text-xl font-semibold text-white mb-2">
-              Excluir nó
-            </h3>
-            <p className="text-gray-400 mb-4">
-              Deseja excluir este nó? Esta ação não pode ser desfeita.
-            </p>
+            <h3 className="text-xl font-semibold text-white mb-2">{t('Excluir nó')}</h3>
+            <p className="text-gray-400 mb-4">{t('Deseja excluir este nó? Esta ação não pode ser desfeita.')}</p>
             <div className="flex justify-end gap-3">
               <button
                 onClick={() => setShowDeleteConfirm(null)}
                 className="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white font-medium rounded-lg transition-colors"
-              >
-                Cancelar
-              </button>
+              >{t('Cancelar')}</button>
               <button
                 onClick={() => {
                   deleteMutation.mutate(showDeleteConfirm)
@@ -301,14 +287,10 @@ export default function Nodes() {
               >
                 {deleteMutation.isPending ? (
                   <>
-                    <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                    Excluindo...
-                  </>
+                    <ArrowPathIcon className="h-4 w-4 animate-spin" />{t('Excluindo...')}</>
                 ) : (
                   <>
-                    <TrashIcon className="h-4 w-4" />
-                    Excluir nó
-                  </>
+                    <TrashIcon className="h-4 w-4" />{t('Excluir nó')}</>
                 )}
               </button>
             </div>
@@ -320,19 +302,15 @@ export default function Nodes() {
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
           <div className="bg-panel-card border border-panel-border rounded-xl p-6 w-full max-w-lg mx-4">
-            <h2 className="text-xl font-semibold text-white mb-4">
-              Adicionar nó
-            </h2>
+            <h2 className="text-xl font-semibold text-white mb-4">{t('Adicionar nó')}</h2>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-300 mb-1">
-                  Nome
-                </label>
+                <label className="block text-sm font-medium text-gray-300 mb-1">{t('Nome')}</label>
                 <input
                   type="text"
-                  {...register('name', { required: 'Informe o nome' })}
+                  {...register('name', { required: t('Informe o nome') })}
                   className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
-                  placeholder="Meu nó"
+                  placeholder={t('Meu nó')}
                 />
                 {errors.name && (
                   <p className="mt-1 text-sm text-red-400">
@@ -342,14 +320,12 @@ export default function Nodes() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-300 mb-1">
-                  FQDN
-                </label>
+                <label className="block text-sm font-medium text-gray-300 mb-1">{t('FQDN')}</label>
                 <input
                   type="text"
-                  {...register('fqdn', { required: 'Informe o domínio ou IP' })}
+                  {...register('fqdn', { required: t('Informe o domínio ou IP') })}
                   className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
-                  placeholder="node.example.com"
+                  placeholder={t('node.example.com')}
                 />
                 {errors.fqdn && (
                   <p className="mt-1 text-sm text-red-400">
@@ -360,9 +336,7 @@ export default function Nodes() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-300 mb-1">
-                    Porta do agente
-                  </label>
+                  <label className="block text-sm font-medium text-gray-300 mb-1">{t('Porta do agente')}</label>
                   <input
                     type="number"
                     {...register('daemonPort', { valueAsNumber: true })}
@@ -370,9 +344,7 @@ export default function Nodes() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-300 mb-1">
-                    Porta SFTP
-                  </label>
+                  <label className="block text-sm font-medium text-gray-300 mb-1">{t('Porta SFTP')}</label>
                   <input
                     type="number"
                     {...register('sftpPort', { valueAsNumber: true })}
@@ -383,38 +355,32 @@ export default function Nodes() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-300 mb-1">
-                    Memória total (MB)
-                  </label>
+                  <label className="block text-sm font-medium text-gray-300 mb-1">{t('Memória total (MB)')}</label>
                   <input
                     type="number"
                     {...register('totalMemory', { valueAsNumber: true })}
                     className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
-                    placeholder="0 = ilimitado"
+                    placeholder={t('0 = ilimitado')}
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-300 mb-1">
-                    Disco total (MB)
-                  </label>
+                  <label className="block text-sm font-medium text-gray-300 mb-1">{t('Disco total (MB)')}</label>
                   <input
                     type="number"
                     {...register('totalDisk', { valueAsNumber: true })}
                     className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
-                    placeholder="0 = ilimitado"
+                    placeholder={t('0 = ilimitado')}
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-300 mb-1">
-                  Endereço do Docker
-                </label>
+                <label className="block text-sm font-medium text-gray-300 mb-1">{t('Endereço do Docker')}</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     {...register('dockerEndpoint', { required: true, pattern: /^https:\/\// })}
-                    placeholder="https://node.example.com:2376"
+                    placeholder={t('https://node.example.com:2376')}
                     className="flex-1 px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
                   />
                   <button
@@ -428,7 +394,7 @@ export default function Nodes() {
                       if (endpoint) {
                         handleTestConnection(endpoint)
                       } else {
-                        toast.error('Informe o endereço do Docker primeiro')
+                        toast.error(t('Informe o endereço do Docker primeiro'))
                       }
                     }}
                     disabled={testingConnection}
@@ -438,13 +404,9 @@ export default function Nodes() {
                       <ArrowPathIcon className="h-4 w-4 animate-spin" />
                     ) : (
                       <SignalIcon className="h-4 w-4" />
-                    )}
-                    Test
-                  </button>
+                    )}{t('Test')}</button>
                 </div>
-                <p className="mt-1 text-xs text-gray-500">
-                  Use o endereço HTTPS de um node previamente cadastrado pelo operador.
-                </p>
+                <p className="mt-1 text-xs text-gray-500">{t('Use o endereço HTTPS de um node previamente cadastrado pelo operador.')}</p>
               </div>
 
               {/* Connection Test Result */}
@@ -475,34 +437,29 @@ export default function Nodes() {
                   </div>
                   {connectionResult.success && (
                     <div className="grid grid-cols-2 gap-2 text-sm text-gray-400">
-                      <div>
-                        Docker:{' '}
+                      <div>{t('Docker:')}{' '}
                         <span className="text-gray-300">
                           {connectionResult.dockerVersion}
                         </span>
                       </div>
-                      <div>
-                        OS:{' '}
+                      <div>{t('OS:')}{' '}
                         <span className="text-gray-300">
                           {connectionResult.operatingSystem}
                         </span>
                       </div>
-                      <div>
-                        Containers:{' '}
+                      <div>{t('Containers:')}{' '}
                         <span className="text-gray-300">
                           {connectionResult.containerCount}
                         </span>
                       </div>
-                      <div>
-                        Memória total{' '}
+                      <div>{t('Memória total')}{' '}
                         <span className="text-gray-300">
                           {connectionResult.memoryTotal
-                            ? `${(connectionResult.memoryTotal / 1024 ** 3).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} GiB`
+                            ? `${(connectionResult.memoryTotal / 1024 ** 3).toLocaleString(getLocale(), { maximumFractionDigits: 1 })} GiB`
                             : '—'}
                         </span>
                       </div>
-                      <div>
-                        CPUs lógicas{' '}
+                      <div>{t('CPUs lógicas')}{' '}
                         <span className="text-gray-300">
                           {connectionResult.logicalCpuCount ?? '—'}
                         </span>
@@ -513,9 +470,7 @@ export default function Nodes() {
               )}
 
               <div>
-                <label className="block text-sm font-medium text-gray-300 mb-1">
-                  Descrição
-                </label>
+                <label className="block text-sm font-medium text-gray-300 mb-1">{t('Descrição')}</label>
                 <textarea
                   {...register('description')}
                   rows={2}
@@ -532,15 +487,13 @@ export default function Nodes() {
                     setConnectionResult(null)
                   }}
                   className="px-4 py-2 text-gray-400 hover:text-white transition-colors"
-                >
-                  Cancelar
-                </button>
+                >{t('Cancelar')}</button>
                 <button
                   type="submit"
                   disabled={createMutation.isPending}
                   className="px-4 py-2 bg-primary-600 hover:bg-primary-700 disabled:bg-primary-800 text-white font-medium rounded-lg transition-colors"
                 >
-                  {createMutation.isPending ? 'Criando...' : 'Adicionar nó'}
+                  {createMutation.isPending ? t('Criando...') : t('Adicionar nó')}
                 </button>
               </div>
             </form>

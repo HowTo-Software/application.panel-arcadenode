@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   ArrowPathIcon,
   MagnifyingGlassIcon,
@@ -9,6 +9,7 @@ import {
 import type { Server } from '@/types'
 import ServerCard from '@/components/ServerCard'
 
+import { useI18n } from '@/i18n'
 type Filter = 'all' | 'online' | 'offline'
 export default function ServerBrowser({
   servers,
@@ -16,13 +17,16 @@ export default function ServerBrowser({
   error,
   refreshing,
   onRefresh,
+  action,
 }: {
   servers: Server[]
   loading: boolean
   error: boolean
   refreshing: boolean
   onRefresh: () => void
+  action?: ReactNode
 }) {
+  const { t } = useI18n()
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [view, setView] = useState<'grid' | 'list'>('grid')
@@ -40,11 +44,11 @@ export default function ServerBrowser({
     )
   })
   return (
-    <section aria-label="Seus servidores">
+    <section aria-label={t('Seus servidores')}>
       <div className="section-heading">
         <div className="section-title">
           <ServerStackIcon />
-          <h2>Seus servidores</h2>
+          <h2>{t('Seus servidores')}</h2>
           <span className="count-badge">{servers.length}</span>
         </div>
         <button
@@ -52,17 +56,16 @@ export default function ServerBrowser({
           onClick={onRefresh}
           disabled={refreshing}
         >
-          <ArrowPathIcon className={refreshing ? 'animate-spin' : ''} />
-          Atualizar
-        </button>
+          <ArrowPathIcon className={refreshing ? 'animate-spin' : ''} />{t('Atualizar')}</button>
+        {action}
       </div>
       <div className="browser-toolbar">
-        <div className="filter-tabs" aria-label="Filtrar por status">
+        <div className="filter-tabs" aria-label={t('Filtrar por status')}>
           {(
             [
-              { id: 'all', label: 'Todos' },
-              { id: 'online', label: 'Online' },
-              { id: 'offline', label: 'Offline' },
+              { id: 'all', label: t('Todos') },
+              { id: 'online', label: t('Online') },
+              { id: 'offline', label: t('Offline') },
             ] as const
           ).map((item) => (
             <button
@@ -91,15 +94,15 @@ export default function ServerBrowser({
           <MagnifyingGlassIcon />
           <input
             type="search"
-            aria-label="Buscar servidores"
-            placeholder="Buscar por nome, jogo ou endereço..."
+            aria-label={t('Buscar servidores')}
+            placeholder={t('Buscar por nome, jogo ou endereço...')}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
         </label>
         <div className="view-switch">
           <button
-            aria-label="Visualizar em grade"
+            aria-label={t('Visualizar em grade')}
             aria-pressed={view === 'grid'}
             className={view === 'grid' ? 'selected' : ''}
             onClick={() => setView('grid')}
@@ -107,7 +110,7 @@ export default function ServerBrowser({
             <Squares2X2Icon />
           </button>
           <button
-            aria-label="Visualizar em lista"
+            aria-label={t('Visualizar em lista')}
             aria-pressed={view === 'list'}
             className={view === 'list' ? 'selected' : ''}
             onClick={() => setView('list')}
@@ -119,14 +122,12 @@ export default function ServerBrowser({
       {error ? (
         <div className="empty-state error-state">
           <ServerStackIcon />
-          <h3>Não foi possível carregar os servidores</h3>
-          <p>Verifique sua conexão e tente atualizar a lista.</p>
-          <button className="button button-secondary" onClick={onRefresh}>
-            Tentar novamente
-          </button>
+          <h3>{t('Não foi possível carregar os servidores')}</h3>
+          <p>{t('Verifique sua conexão e tente atualizar a lista.')}</p>
+          <button className="button button-secondary" onClick={onRefresh}>{t('Tentar novamente')}</button>
         </div>
       ) : loading ? (
-        <div className="server-grid" aria-label="Carregando servidores">
+        <div className="server-grid" aria-label={t('Carregando servidores')}>
           {[0, 1, 2].map((item) => (
             <div key={item} className="server-skeleton" />
           ))}
@@ -146,13 +147,13 @@ export default function ServerBrowser({
           <ServerStackIcon />
           <h3>
             {servers.length
-              ? 'Nenhum servidor encontrado'
-              : 'Seu primeiro servidor começa aqui'}
+              ? t('Nenhum servidor encontrado')
+              : t('Seu primeiro servidor começa aqui')}
           </h3>
           <p>
             {servers.length
-              ? 'Tente outro termo ou selecione um status diferente.'
-              : 'Crie um servidor ou peça acesso ao administrador do painel.'}
+              ? t('Tente outro termo ou selecione um status diferente.')
+              : t('Crie um servidor ou peça acesso ao administrador do painel.')}
           </p>
           {!!servers.length && (
             <button
@@ -161,16 +162,12 @@ export default function ServerBrowser({
                 setSearch('')
                 setFilter('all')
               }}
-            >
-              Limpar filtros
-            </button>
+            >{t('Limpar filtros')}</button>
           )}
         </div>
       )}
       {!loading && !error && (
-        <div className="results-caption">
-          Exibindo {filtered.length} de {servers.length} servidores
-          <span>Recursos exibidos correspondem aos limites alocados.</span>
+        <div className="results-caption">{t('Exibindo {shown} de {total} servidores', { shown: filtered.length, total: servers.length })}<span>{t('Recursos exibidos correspondem aos limites alocados.')}</span>
         </div>
       )}
     </section>
