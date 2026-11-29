@@ -67,14 +67,14 @@ public sealed class FileUploadSessionsController(PanelDbContext db, NodeFileClie
         [FromQuery] long modified, CancellationToken token)
     {
         Response.Headers.CacheControl = "no-store";
+        var (server, denied) = await AuthorizeAsync(serverId, token);
+        if (denied is not null) return denied;
         if (!SecurityLimits.ValidGamePath(path) || size < 0 || size > GameFileTransfer.MaximumSessionBytes ||
             index < 0 || index >= GameFileTransfer.ChunkCount(size)) return BadRequest();
         if (Request.ContentLength is not { } length) return StatusCode(StatusCodes.Status411LengthRequired);
         if (length != GameFileTransfer.ChunkLength(size, index)) return BadRequest();
         if (Request.Headers["X-Chunk-Sha256"].ToString() is not { Length: 64 } checksum || !checksum.All(char.IsAsciiHexDigit))
             return BadRequest();
-        var (server, denied) = await AuthorizeAsync(serverId, token);
-        if (denied is not null) return denied;
         if (!OwnsSession(sessionId, serverId, path, size, modified)) return Forbid();
         if (await nodes.GetUploadCapabilitiesAsync(server!.NodeId, token) is null) return StatusCode(StatusCodes.Status501NotImplemented);
 
