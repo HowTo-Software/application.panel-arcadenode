@@ -427,6 +427,46 @@ internal static class NodeProgram
             }
             catch (Exception error) when (error is IOException or ArgumentException) { return SessionFailure(error); }
         });
+        // Key-level .ini access (Project Zomboid mod lists live in server.ini and exceed the 8 KiB text editor).
+        app.MapGet("/v1/servers/{id:guid}/files/ini", async (Guid id, string path, string keys, HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (!context.Request.IsHttps || !IsApproved(context.Connection.ClientCertificate))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            using var lease = volumes.Open(id);
+            if (lease is null) return Results.NotFound();
+            try
+            {
+                var (values, sha256) = await lease.Volume.ReadIniValuesAsync(path,
+                    keys.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), context.RequestAborted);
+                return Results.Json(new { values, sha256 });
+            }
+            catch (Exception error) when (error is ArgumentException or System.Text.DecoderFallbackException) { return Results.BadRequest(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return Results.NotFound(); }
+        });
+        app.MapPut("/v1/servers/{id:guid}/files/ini", async (Guid id, IniEdit edit, HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (!context.Request.IsHttps || !IsApproved(context.Connection.ClientCertificate))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!uploadsEnabled) return Results.StatusCode(StatusCodes.Status405MethodNotAllowed);
+            if (edit.Path is null || edit.Values is null) return Results.BadRequest();
+            using var lease = volumes.Open(id);
+            if (lease is null) return Results.NotFound();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            try
+            {
+                return await lease.Volume.SetIniValuesAsync(edit.Path, edit.Values, edit.Sha256, timeout.Token)
+                    ? Results.NoContent() : Results.StatusCode(StatusCodes.Status412PreconditionFailed);
+            }
+            catch (Exception error) when (error is ArgumentException or System.Text.DecoderFallbackException) { return Results.BadRequest(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return Results.NotFound(); }
+            catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+            {
+                return Results.StatusCode(StatusCodes.Status504GatewayTimeout);
+            }
+        });
         IResult ListDirectory(Guid id, string? path, string? cursor, string? filter, HttpContext context)
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -526,6 +566,7 @@ internal static class NodeProgram
     }
 
     private sealed record TextEdit(string? Content, string? Sha256);
+    private sealed record IniEdit(string? Path, Dictionary<string, string>? Values, string? Sha256);
     private sealed record DirectoryInput(string? Path);
     private sealed record FileTransferInput(string? Source, string? Destination);
     private sealed record FileArchiveInput(string? Directory, string[]? Entries, string? Destination);

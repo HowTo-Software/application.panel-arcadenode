@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react'
 import api from '@/lib/httpClient'
 import { useAuthStore } from '@/stores/authStore'
 
+import { useI18n } from '@/i18n'
 const maxText = 262144
 const retryDelay = 1500
 
 export function useLiveConsole(serverId: string, enabled: boolean) {
+  const { t } = useI18n()
   const token = useAuthStore((state) => state.token)
   const [generation, setGeneration] = useState(0)
   const [latest, setLatest] = useState<{ serverId: string; text: string } | null>(null)
@@ -31,7 +33,7 @@ export function useLiveConsole(serverId: string, enabled: boolean) {
           if (auth.token === token) auth.logout()
           return
         }
-        if (!response.ok || !response.body) throw new Error('Console unavailable')
+        if (!response.ok || !response.body) throw new Error(t('Console unavailable'))
         setFailedFor(null)
         const reader = response.body.getReader()
         const decoder = new TextDecoder()
@@ -58,7 +60,7 @@ export function useLiveConsole(serverId: string, enabled: boolean) {
       request.abort()
       window.clearTimeout(retryTimer)
     }
-  }, [enabled, generation, serverId, token])
+  }, [enabled, generation, serverId, token, t])
 
   const failed = enabled && failedFor === serverId
   return {

@@ -7,6 +7,7 @@ import { serverService } from '@/services/api'
 import { downloadServerFile } from '@/services/downloads'
 import { isAbort, maximumUploadBytes, uploadServerFile, UploadUnsupportedError, type UploadResult, type UploadStats } from '@/lib/upload/chunkedUpload'
 
+import { getLocale, useI18n, msg } from '@/i18n'
 const isPreview = import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE === 'true'
 const editableFile = /\.(cfg|conf|ini|json|lua|properties|toml|txt|xml|ya?ml)$/i
 const archiveFile = /\.(?:tar\.gz|tgz|tar|zip)$/i
@@ -19,10 +20,10 @@ type FileSelection = { directory: string; entries: string[] }
 type PermissionDraft = { directory: string; names: string; mode: string }
 type FileDraft = { path: string; text: string; savedText: string; digest: string; crlf: boolean }
 const entryActions = {
-  directory: { label: 'Criar pasta', notice: 'Pasta criada.' },
-  move: { label: 'Mover item', notice: 'Item movido.' },
-  copy: { label: 'Copiar arquivo', notice: 'Arquivo copiado.' },
-  extract: { label: 'Extrair arquivo', notice: 'Arquivos extraídos em' },
+  directory: { label: msg('Criar pasta'), notice: msg('Pasta criada.') },
+  move: { label: msg('Mover item'), notice: msg('Item movido.') },
+  copy: { label: msg('Copiar arquivo'), notice: msg('Arquivo copiado.') },
+  extract: { label: msg('Extrair arquivo'), notice: msg('Arquivos extraídos em') },
 }
 
 function formatBytes(bytes: number) {
@@ -30,7 +31,7 @@ function formatBytes(bytes: number) {
   let value = bytes
   let unit = 0
   while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1 }
-  return `${value.toLocaleString('pt-BR', { maximumFractionDigits: unit === 0 ? 0 : 1 })} ${units[unit]}`
+  return `${value.toLocaleString(getLocale(), { maximumFractionDigits: unit === 0 ? 0 : 1 })} ${units[unit]}`
 }
 
 function formatDuration(seconds: number) {
@@ -73,6 +74,7 @@ async function fileDigest(bytes: BufferSource) {
 export default function ServerFiles({ serverId, suspended, stopped, visible, permissions }: {
   serverId: string; suspended: boolean; stopped: boolean; visible: boolean; permissions?: string[] | null
 }) {
+  const { t } = useI18n()
   const canList = hasServerPermission(permissions, 'file.read')
   const canDownload = hasServerPermission(permissions, 'file.read-content')
   const canCreate = hasServerPermission(permissions, 'file.create')
@@ -168,10 +170,10 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
   const openEditor = useMutation({
     mutationFn: async (filePath: string): Promise<FileDraft> => {
       const blob = await serverService.downloadFile(serverId, filePath)
-      if (blob.size > maximumTextBytes) throw new Error('Arquivo acima de 8 KiB.')
+      if (blob.size > maximumTextBytes) throw new Error(t('Arquivo acima de 8 KiB.'))
       const bytes = await blob.arrayBuffer()
       const content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
-      if (content.includes('\0')) throw new Error('Arquivo fora do formato UTF-8.')
+      if (content.includes('\0')) throw new Error(t('Arquivo fora do formato UTF-8.'))
       const crlf = content.includes('\r\n')
       const text = content.replace(/\r\n?/g, '\n')
       return { path: filePath, text, savedText: text, digest: await fileDigest(bytes), crlf }
@@ -203,7 +205,7 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
       }
     },
     onSuccess: (_, change) => {
-      const notice = entryActions[change.kind].notice
+      const notice = t(entryActions[change.kind].notice)
       setChangeNotice(change.kind === 'extract' ? `${notice} ${change.destination}.` : notice)
       setEntryChange(null)
       if (canList) return refreshListing()
@@ -215,7 +217,7 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
     onSuccess: (_, input) => {
       setSelectedEntries([])
       setArchiveNames('')
-      setChangeNotice(`Arquivo ${input.name} criado.`)
+      setChangeNotice(t('Arquivo {name} criado.', { name: input.name }))
       if (canList) return refreshListing()
     },
   })
@@ -223,7 +225,7 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
     mutationFn: (selection: FileSelection) => serverService.deleteFileEntries(serverId, selection.directory, selection.entries),
     onSuccess: (_, { entries }) => {
       setDeleteNames('')
-      setChangeNotice(entries.length === 1 ? 'Item excluído.' : `${entries.length} itens excluídos.`)
+      setChangeNotice(entries.length === 1 ? t('Item excluído.') : t('{length} itens excluídos.', { length: entries.length }))
     },
     onSettled: () => {
       setDeleteTarget(null)
@@ -237,7 +239,7 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
     onSuccess: () => {
       setPermissionDraft(null)
       setSelectedEntries([])
-      setChangeNotice('Permissões atualizadas.')
+      setChangeNotice(t('Permissões atualizadas.'))
     },
     onSettled: () => {
       if (canList) return refreshListing()
@@ -251,33 +253,33 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
   const canApplyPermissions = permissionDraft !== null && validSelection(permissionEntries) &&
     (!permissionDraft.directory || validGamePath(permissionDraft.directory)) && permissionMode.test(permissionDraft.mode)
   const permissionStatus = changePermissions.error instanceof AxiosError ? changePermissions.error.response?.status : undefined
-  const permissionError = permissionStatus === 409 ? 'Pare o servidor antes de alterar as permissões.'
-    : permissionStatus === 405 ? 'A gravação está desativada neste node.'
-      : permissionStatus === 404 ? 'Confira os itens selecionados e se o node oferece esse recurso.'
-        : 'Não foi possível concluir a alteração. Confira as permissões na pasta.'
+  const permissionError = permissionStatus === 409 ? t('Pare o servidor antes de alterar as permissões.')
+    : permissionStatus === 405 ? t('A gravação está desativada neste node.')
+      : permissionStatus === 404 ? t('Confira os itens selecionados e se o node oferece esse recurso.')
+        : t('Não foi possível concluir a alteração. Confira as permissões na pasta.')
   const archiveStatus = archive.error instanceof AxiosError ? archive.error.response?.status : undefined
-  const archiveError = archiveStatus === 409 ? 'O nome já existe ou o servidor voltou a rodar.'
-    : archiveStatus === 413 ? 'A seleção excede 512 MiB ou 20 mil entradas.'
-      : archiveStatus === 404 ? 'Confira se a pasta e os itens selecionados ainda existem.'
-        : archiveStatus === 405 ? 'A gravação está desativada neste node.'
-          : archiveStatus === 504 ? 'A compactação excedeu o tempo limite. Tente com menos arquivos.'
-            : 'Não foi possível compactar. Confira o nome de destino e os itens selecionados.'
+  const archiveError = archiveStatus === 409 ? t('O nome já existe ou o servidor voltou a rodar.')
+    : archiveStatus === 413 ? t('A seleção excede 512 MiB ou 20 mil entradas.')
+      : archiveStatus === 404 ? t('Confira se a pasta e os itens selecionados ainda existem.')
+        : archiveStatus === 405 ? t('A gravação está desativada neste node.')
+          : archiveStatus === 504 ? t('A compactação excedeu o tempo limite. Tente com menos arquivos.')
+            : t('Não foi possível compactar. Confira o nome de destino e os itens selecionados.')
   const entryStatus = changeEntry.error instanceof AxiosError ? changeEntry.error.response?.status : undefined
   const deleteStatus = remove.error instanceof AxiosError ? remove.error.response?.status : undefined
-  const deleteError = deleteStatus === 409 ? 'Pare o servidor antes de excluir arquivos.'
-    : deleteStatus === 404 ? 'Confira se a pasta e os itens selecionados ainda existem.'
-      : deleteStatus === 405 ? 'A gravação está desativada neste node.'
-        : deleteStatus === 413 ? 'A seleção excede o limite de itens ou de profundidade.'
-          : deleteStatus === 403 ? 'Você não tem permissão para excluir arquivos deste servidor.'
-            : 'A exclusão não foi concluída. Confira o conteúdo da pasta.'
+  const deleteError = deleteStatus === 409 ? t('Pare o servidor antes de excluir arquivos.')
+    : deleteStatus === 404 ? t('Confira se a pasta e os itens selecionados ainda existem.')
+      : deleteStatus === 405 ? t('A gravação está desativada neste node.')
+        : deleteStatus === 413 ? t('A seleção excede o limite de itens ou de profundidade.')
+          : deleteStatus === 403 ? t('Você não tem permissão para excluir arquivos deste servidor.')
+            : t('A exclusão não foi concluída. Confira o conteúdo da pasta.')
   const extraction = entryChange?.kind === 'extract'
-  const entryError = entryStatus === 409 ? 'O destino já existe ou o servidor voltou a rodar.'
-    : entryStatus === 404 ? 'A origem ou a pasta de destino está indisponível.'
-      : entryStatus === 405 ? 'A gravação está desativada neste node.'
-        : entryStatus === 413 ? (extraction ? 'O arquivo excede os limites de extração.' : 'O arquivo excede o limite de cópia de 512 MiB.')
-          : extraction && entryStatus === 422 ? 'O arquivo está inválido ou contém uma entrada não permitida.'
-            : entryStatus === 400 ? 'Confira o nome ou o caminho informado.'
-              : 'Não foi possível concluir a operação no volume do jogo.'
+  const entryError = entryStatus === 409 ? t('O destino já existe ou o servidor voltou a rodar.')
+    : entryStatus === 404 ? t('A origem ou a pasta de destino está indisponível.')
+      : entryStatus === 405 ? t('A gravação está desativada neste node.')
+        : entryStatus === 413 ? (extraction ? t('O arquivo excede os limites de extração.') : t('O arquivo excede o limite de cópia de 512 MiB.'))
+          : extraction && entryStatus === 422 ? t('O arquivo está inválido ou contém uma entrada não permitida.')
+            : entryStatus === 400 ? t('Confira o nome ou o caminho informado.')
+              : t('Não foi possível concluir a operação no volume do jogo.')
   const filesChanging = upload.isPending || changeEntry.isPending || archive.isPending || remove.isPending || saveEditor.isPending || changePermissions.isPending
   const canChangeEntries = !isPreview && stopped && !suspended && !directoryChanged &&
     drafts.files.length === 0 && !openEditor.isPending && !filesChanging
@@ -287,23 +289,23 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
   const saveStatus = saveEditor.error instanceof AxiosError ? saveEditor.error.response?.status : undefined
   const uploadStatus = upload.error instanceof AxiosError ? upload.error.response?.status : undefined
   const uploadCanceled = isAbort(upload.error)
-  const uploadError = upload.error instanceof UploadUnsupportedError ? 'Este node só aceita arquivos acima de 512 MiB com o serviço de arquivos atualizado.'
-    : uploadStatus === 409 ? 'Já existe um arquivo com esse nome.'
-      : uploadStatus === 405 ? 'O upload está desativado neste node.'
-        : uploadStatus === 413 ? 'O arquivo excede o limite de envio para este servidor.'
-          : uploadStatus === 404 ? 'A sessão de envio foi perdida no node. Envie o arquivo novamente para retomar.'
-            : uploadStatus === 422 ? 'O node recusou o arquivo por falha de integridade. Tente novamente.'
-              : uploadStatus === 429 ? 'O node está recebendo outros arquivos. Tente novamente.'
-                : uploadStatus === 504 ? 'O envio excedeu o tempo limite.'
-                  : 'Não foi possível enviar o arquivo.'
+  const uploadError = upload.error instanceof UploadUnsupportedError ? t('Este node só aceita arquivos acima de 512 MiB com o serviço de arquivos atualizado.')
+    : uploadStatus === 409 ? t('Já existe um arquivo com esse nome.')
+    : uploadStatus === 405 ? t('O upload está desativado neste node.')
+      : uploadStatus === 413 ? t('O arquivo excede o limite de envio para este servidor.')
+        : uploadStatus === 404 ? t('A sessão de envio foi perdida no node. Envie o arquivo novamente para retomar.')
+          : uploadStatus === 422 ? t('O node recusou o arquivo por falha de integridade. Tente novamente.')
+            : uploadStatus === 429 ? t('O node está recebendo outros arquivos. Tente novamente.')
+              : uploadStatus === 504 ? t('O envio excedeu o tempo limite.')
+                : t('Não foi possível enviar o arquivo.')
   const status = download.error instanceof AxiosError ? download.error.response?.status : undefined
   const errorMessage = status === 404
-    ? 'Arquivo indisponível. Confira o caminho.'
+    ? t('Arquivo indisponível. Confira o caminho.')
     : status === 413
-      ? 'O arquivo excede o limite de 512 MiB.'
+      ? t('O arquivo excede o limite de 512 MiB.')
       : status === 503
-        ? 'O node deste servidor ainda não oferece acesso a arquivos.'
-        : status === 429 ? 'Há outros downloads em andamento. Tente novamente.' : 'Não foi possível baixar o arquivo.'
+        ? t('O node deste servidor ainda não oferece acesso a arquivos.')
+        : status === 429 ? t('Há outros downloads em andamento. Tente novamente.') : t('Não foi possível baixar o arquivo.')
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -365,33 +367,33 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
 
   return (
     <section className="rounded-xl border border-panel-border bg-panel-card p-5" aria-labelledby="server-file-heading">
-      <h3 id="server-file-heading" className="font-semibold">{canDownload ? 'Baixar arquivo' : 'Arquivos'}</h3>
+      <h3 id="server-file-heading" className="font-semibold">{canDownload ? t('Baixar arquivo') : t('Arquivos')}</h3>
       {canDownload && <>
-      <p className="mt-1 text-sm text-gray-400">Use o caminho relativo à pasta do jogo. Limite de 512 MiB por arquivo.</p>
+      <p className="mt-1 text-sm text-gray-400">{t('Use o caminho relativo à pasta do jogo. Limite de 512 MiB por arquivo.')}</p>
       <form className="mt-4" onSubmit={submit}>
-        <label className="mb-1 block text-sm font-medium" htmlFor="server-file-path">Caminho do arquivo</label>
+        <label className="mb-1 block text-sm font-medium" htmlFor="server-file-path">{t('Caminho do arquivo')}</label>
         <div className="flex flex-wrap gap-2">
           <input id="server-file-path" className="min-w-0 flex-1 rounded-lg border border-panel-border bg-panel-dark px-3 py-2"
-            placeholder="server.properties" disabled={isPreview || suspended || download.isPending} maxLength={1024}
+            placeholder={t('server.properties')} disabled={isPreview || suspended || download.isPending} maxLength={1024}
             value={path} onChange={(event) => { setPath(event.target.value); download.reset() }} required />
           <button className="button button-primary" disabled={isPreview || suspended || !path.trim() || download.isPending}>
-            {download.isPending ? 'Preparando…' : 'Baixar'}
+            {download.isPending ? t('Preparando…') : t('Baixar')}
           </button>
         </div>
       </form>
       </>}
-      {isPreview && <p className="mt-3 text-sm text-gray-400">Downloads ficam disponíveis no painel conectado.</p>}
-      {suspended && <p className="mt-3 text-sm text-gray-400">O servidor está suspenso.</p>}
+      {isPreview && <p className="mt-3 text-sm text-gray-400">{t('Downloads ficam disponíveis no painel conectado.')}</p>}
+      {suspended && <p className="mt-3 text-sm text-gray-400">{t('O servidor está suspenso.')}</p>}
       {download.isError && <p className="mt-3 text-sm text-red-400" role="alert">{errorMessage}</p>}
-      {openEditor.isError && <p className="mt-3 text-sm text-red-400" role="alert">Não foi possível abrir o arquivo UTF-8.</p>}
-      {saveEditor.isSuccess && <p className="mt-3 text-sm text-gray-300" role="status">Alterações salvas.</p>}
+      {openEditor.isError && <p className="mt-3 text-sm text-red-400" role="alert">{t('Não foi possível abrir o arquivo UTF-8.')}</p>}
+      {saveEditor.isSuccess && <p className="mt-3 text-sm text-gray-300" role="status">{t('Alterações salvas.')}</p>}
       {editor && canCreate && canDownload && (
         <form className="mt-4 space-y-2 border-t border-panel-border pt-4" onSubmit={(event) => {
           event.preventDefault()
           if (stopped && !suspended && !filesChanging && editor.text !== editor.savedText && editorBytes <= maximumTextBytes)
             saveEditor.mutate({ file: editor, content: editorContent })
         }}>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Arquivos abertos">
+          <div className="flex flex-wrap gap-2" role="group" aria-label={t('Arquivos abertos')}>
             {drafts.files.map((file) => (
               <button key={file.path} type="button" className={`button break-all ${file.path === editor.path ? 'button-primary' : 'button-secondary'}`}
                 aria-pressed={file.path === editor.path} disabled={openEditor.isPending || saveEditor.isPending}
@@ -406,65 +408,57 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
             setDrafts((current) => ({ ...current, files: current.files.map((file) => file.path === editor.path ? { ...file, text } : file) }))
           }} rows={12} maxLength={maximumTextBytes} disabled={saveEditor.isPending}
             className="w-full resize-y rounded-lg border border-panel-border bg-panel-dark p-3 font-mono text-sm" />
-          {editorBytes > maximumTextBytes && <p role="alert" className="text-sm text-red-400">O conteúdo excede 8 KiB em UTF-8.</p>}
+          {editorBytes > maximumTextBytes && <p role="alert" className="text-sm text-red-400">{t('O conteúdo excede 8 KiB em UTF-8.')}</p>}
           <div className="flex flex-wrap gap-2">
-            <button className="button button-primary" disabled={!stopped || suspended || filesChanging || editor.text === editor.savedText || editorBytes > maximumTextBytes}>
-              Salvar arquivo
-            </button>
+            <button className="button button-primary" disabled={!stopped || suspended || filesChanging || editor.text === editor.savedText || editorBytes > maximumTextBytes}>{t('Salvar arquivo')}</button>
             <button type="button" className="button button-secondary" disabled={openEditor.isPending || saveEditor.isPending}
-              onClick={() => editor.text === editor.savedText ? closeEditor(editor.path) : setDiscardPath(editor.path)}>Fechar arquivo</button>
+              onClick={() => editor.text === editor.savedText ? closeEditor(editor.path) : setDiscardPath(editor.path)}>{t('Fechar arquivo')}</button>
           </div>
           {saveEditor.isError && <p role="alert" className="text-sm text-red-400">
-            {saveStatus === 412 ? 'O arquivo mudou no node. Copie o rascunho antes de reabrir o arquivo.'
-              : saveStatus === 409 ? 'Pare o servidor antes de salvar.'
-                : saveStatus === 405 ? 'A gravação está desativada no node.' : 'Não foi possível salvar o arquivo.'}
+            {saveStatus === 412 ? t('O arquivo mudou no node. Copie o rascunho antes de reabrir o arquivo.')
+              : saveStatus === 409 ? t('Pare o servidor antes de salvar.')
+                : saveStatus === 405 ? t('A gravação está desativada no node.') : t('Não foi possível salvar o arquivo.')}
           </p>}
         </form>
       )}
       {!suspended && (
         <section className="mt-5 border-t border-panel-border pt-4" aria-labelledby="server-directory-heading">
           <div className="flex flex-wrap items-center gap-3">
-            <h4 id="server-directory-heading" className="min-w-0 break-all font-medium">{directory || 'Pasta do jogo'}</h4>
+            <h4 id="server-directory-heading" className="min-w-0 break-all font-medium">{directory || t('Pasta do jogo')}</h4>
             {directory && (
               <button type="button" className="button button-secondary" disabled={filesChanging}
-                onClick={() => navigateDirectory(directory.includes('/') ? directory.slice(0, directory.lastIndexOf('/')) : '')}>
-                Pasta anterior
-              </button>
+                onClick={() => navigateDirectory(directory.includes('/') ? directory.slice(0, directory.lastIndexOf('/')) : '')}>{t('Pasta anterior')}</button>
             )}
-            {canList && <button type="button" className="button button-secondary" onClick={() => void refreshListing()} disabled={listing.isFetching || filesChanging}>
-              Atualizar
-            </button>}
+            {canList && <button type="button" className="button button-secondary" onClick={() => void refreshListing()} disabled={listing.isFetching || filesChanging}>{t('Atualizar')}</button>}
             {canCreate && (listing.isSuccess || !canList) && <button type="button" className="button button-secondary" disabled={!canChangeEntries}
-              onClick={() => selectEntryChange({ kind: 'directory', source: directory, destination: '' })}>Nova pasta</button>}
+              onClick={() => selectEntryChange({ kind: 'directory', source: directory, destination: '' })}>{t('Nova pasta')}</button>}
             {canCreate && !canList && <button type="button" className="button button-secondary" disabled={!canChangeEntries}
-              onClick={() => selectEntryChange({ kind: 'extract', source: '', destination: '' })}>Extrair arquivo</button>}
+              onClick={() => selectEntryChange({ kind: 'extract', source: '', destination: '' })}>{t('Extrair arquivo')}</button>}
           </div>
           {canList && canSearchDirectory && (
             <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={searchDirectory}>
-              <label className="min-w-0 flex-1 text-sm font-medium">
-                Buscar nesta pasta
-                <input type="search" value={searchDraft} maxLength={128} onChange={(event) => setSearchDraft(event.target.value)}
+              <label className="min-w-0 flex-1 text-sm font-medium">{t('Buscar nesta pasta')}<input type="search" value={searchDraft} maxLength={128} onChange={(event) => setSearchDraft(event.target.value)}
                   className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2" />
               </label>
-              <button className="button button-secondary" disabled={listing.isFetching || filesChanging}>Buscar</button>
+              <button className="button button-secondary" disabled={listing.isFetching || filesChanging}>{t('Buscar')}</button>
               {filter && <button type="button" className="button button-secondary" disabled={filesChanging} onClick={() => {
                 setSearchDraft('')
                 setFilter('')
                 setPageCursors([null])
-              }}>Limpar busca</button>}
+              }}>{t('Limpar busca')}</button>}
             </form>
           )}
-          {!isPreview && !stopped && (canCreate || canMove) && <p className="mt-2 text-sm text-gray-400">Pare o servidor para alterar arquivos e permissões.</p>}
-          {!isPreview && !stopped && canArchive && <p className="mt-2 text-sm text-gray-400">Pare o servidor para compactar arquivos.</p>}
-          {!isPreview && !stopped && canDelete && <p className="mt-2 text-sm text-gray-400">Pare o servidor para excluir arquivos.</p>}
+          {!isPreview && !stopped && (canCreate || canMove) && <p className="mt-2 text-sm text-gray-400">{t('Pare o servidor para alterar arquivos e permissões.')}</p>}
+          {!isPreview && !stopped && canArchive && <p className="mt-2 text-sm text-gray-400">{t('Pare o servidor para compactar arquivos.')}</p>}
+          {!isPreview && !stopped && canDelete && <p className="mt-2 text-sm text-gray-400">{t('Pare o servidor para excluir arquivos.')}</p>}
           {changeNotice && <p className="mt-2 text-sm text-gray-300" role="status">{changeNotice}</p>}
           {remove.isError && <p className="mt-2 text-sm text-red-400" role="alert">{deleteError}</p>}
           {canMove && (!canList || selectedEntries.length > 0) && !permissionDraft && (
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" className="button button-secondary" disabled={!canChangeEntries}
-                onClick={() => editPermissions(selectedEntries)}>{canList ? 'Permissões da seleção' : 'Alterar permissões'}</button>
+                onClick={() => editPermissions(selectedEntries)}>{canList ? t('Permissões da seleção') : t('Alterar permissões')}</button>
               {canList && !canArchive && !canDelete && <button type="button" className="button button-secondary" disabled={filesChanging}
-                onClick={() => setSelectedEntries([])}>Limpar seleção</button>}
+                onClick={() => setSelectedEntries([])}>{t('Limpar seleção')}</button>}
             </div>
           )}
           {canMove && permissionDraft && (
@@ -473,21 +467,18 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
               if (canChangeEntries && canApplyPermissions)
                 changePermissions.mutate({ directory: permissionDraft.directory, entries: permissionEntries, mode: permissionDraft.mode })
             }}>
-              {canList ? <p className="break-all text-sm text-gray-400">Permissões de {permissionEntries.length === 1
-                ? permissionEntries[0] : `${permissionEntries.length} itens em ${permissionDraft.directory || 'Pasta do jogo'}`}</p> : <>
-                <label className="block text-sm">Pasta dos itens (opcional)
-                  <input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
+              {canList ? <p className="break-all text-sm text-gray-400">{t('Permissões de')}{' '}{permissionEntries.length === 1
+                ? permissionEntries[0] : t('{count} itens em {directory}', { count: permissionEntries.length, directory: permissionDraft.directory || t('Pasta do jogo') })}</p> : <>
+                <label className="block text-sm">{t('Pasta dos itens (opcional)')}<input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
                     value={permissionDraft.directory} maxLength={1024} disabled={!canChangeEntries}
                     onChange={(event) => setPermissionDraft({ ...permissionDraft, directory: event.target.value })} />
                 </label>
-                <label className="block text-sm">Nomes dos itens, um por linha
-                  <textarea className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
+                <label className="block text-sm">{t('Nomes dos itens, um por linha')}<textarea className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
                     value={permissionDraft.names} rows={3} maxLength={10240} disabled={!canChangeEntries} required
                     onChange={(event) => setPermissionDraft({ ...permissionDraft, names: event.target.value })} />
                 </label>
               </>}
-              <label className="block text-sm">Modo octal
-                <input className="ml-2 w-24 rounded-lg border border-panel-border bg-panel-card px-3 py-2 font-mono"
+              <label className="block text-sm">{t('Modo octal')}<input className="ml-2 w-24 rounded-lg border border-panel-border bg-panel-card px-3 py-2 font-mono"
                   value={permissionDraft.mode} placeholder="644" maxLength={4} inputMode="numeric" pattern="0?[0-7]{3}"
                   disabled={!canChangeEntries} autoFocus required onChange={(event) => {
                     changePermissions.reset()
@@ -497,10 +488,10 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
               {changePermissions.isError && <p role="alert" className="text-sm text-red-400">{permissionError}</p>}
               <div className="flex flex-wrap gap-2">
                 <button className="button button-primary" disabled={!canChangeEntries || !canApplyPermissions}>
-                  {changePermissions.isPending ? 'Aplicando…' : 'Aplicar permissões'}
+                  {changePermissions.isPending ? t('Aplicando…') : t('Aplicar permissões')}
                 </button>
                 <button type="button" className="button button-secondary" disabled={changePermissions.isPending}
-                  onClick={() => { changePermissions.reset(); setPermissionDraft(null) }}>Cancelar</button>
+                  onClick={() => { changePermissions.reset(); setPermissionDraft(null) }}>{t('Cancelar')}</button>
               </div>
             </form>
           )}
@@ -510,21 +501,19 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
               if (canChangeEntries && validDeletion) selectForDeletion(deleteEntries, canList ? directory : deleteDirectory)
             }}>
               {!canList && <>
-                <label className="block text-sm">Pasta dos itens a excluir (opcional)
-                  <input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
+                <label className="block text-sm">{t('Pasta dos itens a excluir (opcional)')}<input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
                     value={deleteDirectory} maxLength={1024} disabled={!canChangeEntries}
                     onChange={(event) => { remove.reset(); setDeleteDirectory(event.target.value) }} />
                 </label>
-                <label className="block text-sm">Nomes a excluir, um por linha
-                  <textarea className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
+                <label className="block text-sm">{t('Nomes a excluir, um por linha')}<textarea className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
                     value={deleteNames} rows={3} maxLength={10240} disabled={!canChangeEntries} required
                     onChange={(event) => { remove.reset(); setDeleteNames(event.target.value) }} />
                 </label>
               </>}
               <div className="flex flex-wrap items-center gap-2">
-                <button className="button button-danger" disabled={!canChangeEntries || !validDeletion}>Excluir seleção</button>
+                <button className="button button-danger" disabled={!canChangeEntries || !validDeletion}>{t('Excluir seleção')}</button>
                 {canList && !canArchive && <button type="button" className="button button-secondary" disabled={filesChanging}
-                  onClick={() => { remove.reset(); setSelectedEntries([]) }}>Limpar seleção</button>}
+                  onClick={() => { remove.reset(); setSelectedEntries([]) }}>{t('Limpar seleção')}</button>}
               </div>
             </form>
           )}
@@ -536,31 +525,28 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
               archive.mutate({ directory: canList ? directory : archiveDirectory, entries: archiveEntries, name: archiveName })
             }}>
               {!canList && <>
-                <label className="block text-sm">Pasta de origem (opcional)
-                  <input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
+                <label className="block text-sm">{t('Pasta de origem (opcional)')}<input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
                     value={archiveDirectory} maxLength={1024} disabled={!canChangeEntries}
                     onChange={(event) => { archive.reset(); setArchiveDirectory(event.target.value) }} />
                 </label>
-                <label className="block text-sm">Nomes a compactar, um por linha
-                  <textarea className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
+                <label className="block text-sm">{t('Nomes a compactar, um por linha')}<textarea className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
                     value={archiveNames} rows={3} maxLength={10240} disabled={!canChangeEntries} required
                     onChange={(event) => { archive.reset(); setArchiveNames(event.target.value) }} />
                 </label>
               </>}
               {canList && <p className="text-sm text-gray-400">{archiveEntries.length} {archiveEntries.length === 1 ? 'item selecionado' : 'itens selecionados'}</p>}
-              <label className="block text-sm">Nome do arquivo compactado
-                <input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
+              <label className="block text-sm">{t('Nome do arquivo compactado')}<input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
                   value={archiveName} maxLength={255} disabled={!canChangeEntries} required
                   onChange={(event) => { archive.reset(); setArchiveName(event.target.value) }} />
               </label>
-              <p className="text-sm text-gray-400">Use um nome novo terminado em .tar.gz. Selecione até 40 itens na mesma pasta.</p>
+              <p className="text-sm text-gray-400">{t('Use um nome novo terminado em .tar.gz. Selecione até 40 itens na mesma pasta.')}</p>
               {archive.isError && <p role="alert" className="text-sm text-red-400">{archiveError}</p>}
               <div className="flex flex-wrap gap-2">
                 <button className="button button-primary" disabled={!canChangeEntries || !validArchive}>
-                  {archive.isPending ? 'Compactando…' : 'Compactar seleção'}
+                  {archive.isPending ? t('Compactando…') : t('Compactar seleção')}
                 </button>
                 {canList && <button type="button" className="button button-secondary" disabled={archive.isPending}
-                  onClick={() => { archive.reset(); setSelectedEntries([]) }}>Limpar seleção</button>}
+                  onClick={() => { archive.reset(); setSelectedEntries([]) }}>{t('Limpar seleção')}</button>}
               </div>
             </form>
           )}
@@ -570,13 +556,12 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
               event.preventDefault()
               if (canChangeEntries && validDestination) changeEntry.mutate(entryChange)
             }}>
-              {extraction && !canList ? <label className="block text-sm">Caminho do arquivo compactado
-                <input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
+              {extraction && !canList ? <label className="block text-sm">{t('Caminho do arquivo compactado')}<input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
                   value={entryChange.source} maxLength={1024} disabled={!canChangeEntries} required
                   onChange={(event) => { changeEntry.reset(); setEntryChange({ ...entryChange, source: event.target.value }) }} />
-              </label> : entryChange.kind !== 'directory' && <p className="break-all text-sm text-gray-400">Origem <strong>{entryChange.source}</strong></p>}
+              </label> : entryChange.kind !== 'directory' && <p className="break-all text-sm text-gray-400">{t('Origem')}{' '}<strong>{entryChange.source}</strong></p>}
               <label className="block text-sm font-medium" htmlFor="file-change-destination">
-                {entryChange.kind === 'directory' ? 'Nome da pasta' : extraction ? 'Pasta nova de destino' : 'Caminho de destino'}
+                {entryChange.kind === 'directory' ? t('Nome da pasta') : extraction ? t('Pasta nova de destino') : t('Caminho de destino')}
               </label>
               <input id="file-change-destination" value={entryChange.destination} maxLength={entryChange.kind === 'directory' ? 255 : 1024}
                 className="w-full rounded-lg border border-panel-border bg-panel-card px-3 py-2"
@@ -584,27 +569,27 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
                   changeEntry.reset()
                   setEntryChange({ ...entryChange, destination: event.target.value })
                 }} />
-              {entryChange.kind !== 'directory' && <p className="text-sm text-gray-400">Use um caminho a partir da pasta principal do jogo.</p>}
-              {extraction && <p className="text-sm text-gray-400">Aceita ZIP, TAR, TAR.GZ e TGZ. Escolha uma pasta que ainda não existe.</p>}
+              {entryChange.kind !== 'directory' && <p className="text-sm text-gray-400">{t('Use um caminho a partir da pasta principal do jogo.')}</p>}
+              {extraction && <p className="text-sm text-gray-400">{t('Aceita ZIP, TAR, TAR.GZ e TGZ. Escolha uma pasta que ainda não existe.')}</p>}
               {changeEntry.isError && <p role="alert" className="text-sm text-red-400">{entryError}</p>}
               <div className="flex flex-wrap gap-2">
                 <button className="button button-primary" disabled={!canChangeEntries || !validDestination}>
-                  {changeEntry.isPending ? 'Salvando…' : entryActions[entryChange.kind].label}
+                  {changeEntry.isPending ? t('Salvando…') : t(entryActions[entryChange.kind].label)}
                 </button>
                 <button type="button" className="button button-secondary" disabled={changeEntry.isPending}
-                  onClick={() => { changeEntry.reset(); setEntryChange(null) }}>Cancelar</button>
+                  onClick={() => { changeEntry.reset(); setEntryChange(null) }}>{t('Cancelar')}</button>
               </div>
             </form>
           )}
           {canList && (listing.isPending || (cursor !== null && listing.isFetching)) &&
-            <p role="status" className="mt-2 text-sm text-gray-400">Carregando arquivos…</p>}
+            <p role="status" className="mt-2 text-sm text-gray-400">{t('Carregando arquivos…')}</p>}
           {canList && listing.isError && <p role="alert" className="mt-2 text-sm text-red-400">
-            {directoryChanged ? 'A pasta mudou. Atualize a lista para voltar à primeira página.' : 'Não foi possível listar esta pasta.'}
+            {directoryChanged ? t('A pasta mudou. Atualize a lista para voltar à primeira página.') : t('Não foi possível listar esta pasta.')}
           </p>}
           {canList && listing.data && showDirectoryPage && (
             <>
               {listing.data.entries.length === 0 && <p className="mt-2 text-sm text-gray-400">
-                {nextDirectoryPage ? 'Nenhuma entrada encontrada nesta página.' : filter ? 'Nenhuma entrada encontrada.' : 'Nenhum arquivo ou pasta disponível.'}
+                {nextDirectoryPage ? t('Nenhuma entrada encontrada nesta página.') : filter ? t('Nenhuma entrada encontrada.') : t('Nenhum arquivo ou pasta disponível.')}
               </p>}
               <ul className="mt-2 divide-y divide-panel-border">
                 {listing.data.entries.map((entry) => {
@@ -612,7 +597,7 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
                   return (
                     <li key={entry.name} className="flex flex-wrap items-center justify-between gap-3 py-2">
                       {canArchive || canDelete || canMove ? <label className="flex min-w-0 items-start gap-2 break-all">
-                        <input type="checkbox" className="mt-1" aria-label={`Selecionar ${entry.name}`}
+                        <input type="checkbox" className="mt-1" aria-label={t('Selecionar {name}', { name: entry.name })}
                           checked={selectedEntries.includes(entry.name)}
                           disabled={filesChanging || (!selectedEntries.includes(entry.name) && selectedEntries.length >= maximumSelection)}
                           onChange={(event) => {
@@ -627,53 +612,41 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
                       <div className="flex flex-wrap gap-2">
                         {!isPreview && canDownload && canCreate && stopped && !entry.isDirectory && editableFile.test(entry.name) && (
                           <button type="button" className="button button-secondary" disabled={openEditor.isPending || entryChange !== null || filesChanging}
-                            aria-label={`Editar ${entry.name}`} onClick={() => selectEditor(relative)}>
-                            Editar
-                          </button>
+                            aria-label={t('Editar {name}', { name: entry.name })} onClick={() => selectEditor(relative)}>{t('Editar')}</button>
                         )}
-                        {(entry.isDirectory || canDownload) && <button type="button" className="button button-secondary" aria-label={`${entry.isDirectory ? 'Abrir' : 'Baixar'} ${entry.name}`}
+                        {(entry.isDirectory || canDownload) && <button type="button" className="button button-secondary" aria-label={`${entry.isDirectory ? t('Abrir') : t('Baixar')} ${entry.name}`}
                           disabled={entry.isDirectory ? filesChanging : isPreview || download.isPending || changeEntry.isPending || remove.isPending}
                           onClick={() => entry.isDirectory ? navigateDirectory(relative) : download.mutate(relative)}>
-                          {entry.isDirectory ? 'Abrir' : 'Baixar'}
+                          {entry.isDirectory ? t('Abrir') : t('Baixar')}
                         </button>}
-                        {canMove && <button type="button" className="button button-secondary" aria-label={`Renomear ou mover ${entry.name}`}
-                          disabled={!canChangeEntries} onClick={() => selectEntryChange({ kind: 'move', source: relative, destination: relative })}>
-                          Renomear ou mover
-                        </button>}
-                        {canMove && entry.mode !== null && <button type="button" className="button button-secondary" aria-label={`Permissões de ${entry.name}`}
-                          disabled={!canChangeEntries || !validEntryName(entry.name)} onClick={() => editPermissions([entry.name], entry.mode ?? '')}>
-                          Permissões
-                        </button>}
-                        {canCreate && !entry.isDirectory && <button type="button" className="button button-secondary" aria-label={`Copiar ${entry.name}`}
-                          disabled={!canChangeEntries} onClick={() => selectEntryChange({ kind: 'copy', source: relative, destination: suggestCopyPath(directory, entry.name) })}>
-                          Copiar
-                        </button>}
+                        {canMove && <button type="button" className="button button-secondary" aria-label={t('Renomear ou mover {name}', { name: entry.name })}
+                          disabled={!canChangeEntries} onClick={() => selectEntryChange({ kind: 'move', source: relative, destination: relative })}>{t('Renomear ou mover')}</button>}
+                        {canMove && entry.mode !== null && <button type="button" className="button button-secondary" aria-label={t('Permissões de {name}', { name: entry.name })}
+                          disabled={!canChangeEntries || !validEntryName(entry.name)} onClick={() => editPermissions([entry.name], entry.mode ?? '')}>{t('Permissões')}</button>}
+                        {canCreate && !entry.isDirectory && <button type="button" className="button button-secondary" aria-label={t('Copiar {name}', { name: entry.name })}
+                          disabled={!canChangeEntries} onClick={() => selectEntryChange({ kind: 'copy', source: relative, destination: suggestCopyPath(directory, entry.name) })}>{t('Copiar')}</button>}
                         {canCreate && !entry.isDirectory && archiveFile.test(entry.name) && <button type="button" className="button button-secondary"
-                          aria-label={`Extrair ${entry.name}`} disabled={!canChangeEntries}
-                          onClick={() => selectEntryChange({ kind: 'extract', source: relative, destination: suggestExtractionPath(directory, entry.name) })}>
-                          Extrair
-                        </button>}
-                        {canDelete && <button type="button" className="button button-secondary" aria-label={`Excluir ${entry.name}`}
-                          disabled={!canChangeEntries || !validEntryName(entry.name)} onClick={() => selectForDeletion([entry.name], directory)}>
-                          Excluir
-                        </button>}
+                          aria-label={t('Extrair {name}', { name: entry.name })} disabled={!canChangeEntries}
+                          onClick={() => selectEntryChange({ kind: 'extract', source: relative, destination: suggestExtractionPath(directory, entry.name) })}>{t('Extrair')}</button>}
+                        {canDelete && <button type="button" className="button button-secondary" aria-label={t('Excluir {name}', { name: entry.name })}
+                          disabled={!canChangeEntries || !validEntryName(entry.name)} onClick={() => selectForDeletion([entry.name], directory)}>{t('Excluir')}</button>}
                       </div>
                     </li>
                   )
                 })}
               </ul>
-              {listing.data.truncated && !nextDirectoryPage && <p className="mt-2 text-sm text-gray-400">Listagem parcial. Use o caminho completo para baixar outros arquivos.</p>}
+              {listing.data.truncated && !nextDirectoryPage && <p className="mt-2 text-sm text-gray-400">{t('Listagem parcial. Use o caminho completo para baixar outros arquivos.')}</p>}
             </>
           )}
           {canList && (cursor !== null || nextDirectoryPage) && (
-            <nav className="mt-3 flex flex-wrap items-center gap-2" aria-label="Páginas da pasta">
+            <nav className="mt-3 flex flex-wrap items-center gap-2" aria-label={t('Páginas da pasta')}>
               <button type="button" className="button button-secondary" disabled={cursor === null || listing.isFetching || filesChanging}
-                onClick={() => setPageCursors((pages) => pages.length > 1 ? pages.slice(0, -1) : pages)}>Página anterior</button>
-              <span className="text-sm text-gray-400" aria-live="polite">Página {pageCursors.length}</span>
+                onClick={() => setPageCursors((pages) => pages.length > 1 ? pages.slice(0, -1) : pages)}>{t('Página anterior')}</button>
+              <span className="text-sm text-gray-400" aria-live="polite">{t('Página')}{' '}{pageCursors.length}</span>
               <button type="button" className="button button-secondary" disabled={!nextDirectoryPage || listing.isFetching || filesChanging}
                 onClick={() => {
                   if (nextDirectoryPage) setPageCursors((pages) => pages[pages.length - 1] === cursor ? [...pages, nextDirectoryPage] : pages)
-                }}>Próxima página</button>
+                }}>{t('Próxima página')}</button>
             </nav>
           )}
           {!isPreview && canCreate && (
@@ -682,7 +655,7 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
               if (selectedFile && selectedFile.size <= maximumUploadBytes && !filesChanging)
                 upload.mutate({ file: selectedFile, destination: directory })
             }}>
-              <label htmlFor="server-upload-file" className="mb-1 block text-sm font-medium">Adicionar arquivo nesta pasta</label>
+              <label htmlFor="server-upload-file" className="mb-1 block text-sm font-medium">{t('Adicionar arquivo nesta pasta')}</label>
               <div className="flex flex-wrap items-center gap-2">
                 <input ref={uploadInput} type="file" id="server-upload-file" className="max-w-full text-sm"
                   disabled={upload.isPending} onChange={(event) => {
@@ -690,47 +663,47 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
                     setSelectedFile(event.target.files?.[0] ?? null)
                   }} />
                 <button className="button button-secondary" disabled={!selectedFile || selectedFile.size > maximumUploadBytes || filesChanging}>
-                  {upload.isPending ? 'Enviando…' : 'Enviar arquivo'}
+                  {upload.isPending ? t('Enviando…') : t('Enviar arquivo')}
                 </button>
                 {upload.isPending && <button type="button" className="button button-secondary" onClick={() => {
                   discardUpload.current = true
                   uploadAbort.current?.abort()
                 }}>
-                  Cancelar envio
+                  {t('Cancelar envio')}
                 </button>}
               </div>
-              <p className="mt-1 text-sm text-gray-400">Até 10 GiB por arquivo, em partes e com retomada. Use um nome novo na pasta.</p>
-              {selectedFile && selectedFile.size > maximumUploadBytes && <p role="alert" className="text-sm text-red-400">O arquivo excede 10 GiB.</p>}
+              <p className="mt-1 text-sm text-gray-400">{t('Até 10 GiB por arquivo, em partes e com retomada. Use um nome novo na pasta.')}</p>
+              {selectedFile && selectedFile.size > maximumUploadBytes && <p role="alert" className="text-sm text-red-400">{t('O arquivo excede 10 GiB.')}</p>}
               {upload.isPending && uploadStats && <div className="mt-2 text-sm text-gray-300">
                 <div className="flex flex-wrap items-center gap-2">
-                  <progress className="w-48 max-w-full" aria-label="Progresso do envio" value={uploadStats.loaded} max={uploadStats.total || 1} />
-                  <span>{uploadStats.loaded >= uploadStats.total ? 'Aguardando confirmação do node…'
+                  <progress className="w-48 max-w-full" aria-label={t('Progresso do envio')} value={uploadStats.loaded} max={uploadStats.total || 1} />
+                  <span>{uploadStats.loaded >= uploadStats.total ? t('Aguardando confirmação do node…')
                     : `${Math.floor(100 * uploadStats.loaded / Math.max(1, uploadStats.total))}%`}</span>
                 </div>
                 <p className="text-gray-400">
-                  {formatBytes(uploadStats.loaded)} de {formatBytes(uploadStats.total)}
+                  {t('{loaded} de {total}', { loaded: formatBytes(uploadStats.loaded), total: formatBytes(uploadStats.total) })}
                   {uploadStats.speed > 0 && ` · ${formatBytes(uploadStats.speed)}/s`}
-                  {uploadStats.etaSeconds !== null && uploadStats.loaded < uploadStats.total && ` · faltam ${formatDuration(uploadStats.etaSeconds)}`}
-                  {uploadStats.chunked && ` · ${uploadStats.connections} ${uploadStats.connections === 1 ? 'conexão' : 'conexões'}`}
+                  {uploadStats.etaSeconds !== null && uploadStats.loaded < uploadStats.total && ` · ${t('faltam {time}', { time: formatDuration(uploadStats.etaSeconds) })}`}
+                  {uploadStats.chunked && ` · ${uploadStats.connections === 1 ? t('{count} conexão', { count: uploadStats.connections }) : t('{count} conexões', { count: uploadStats.connections })}`}
                 </p>
-                {uploadStats.resumedBytes > 0 && <p className="text-gray-400">Retomado: {formatBytes(uploadStats.resumedBytes)} já estavam no servidor.</p>}
+                {uploadStats.resumedBytes > 0 && <p className="text-gray-400">{t('Retomado: {bytes} já estavam no servidor.', { bytes: formatBytes(uploadStats.resumedBytes) })}</p>}
               </div>}
-              {uploadCanceled && <p role="status" className="text-sm text-gray-300">Envio cancelado.</p>}
+              {uploadCanceled && <p role="status" className="text-sm text-gray-300">{t('Envio cancelado.')}</p>}
               {upload.isError && !uploadCanceled && <p role="alert" className="text-sm text-red-400">{uploadError}</p>}
               {upload.isSuccess && <p role="status" className="text-sm text-gray-300">
-                Arquivo enviado.{upload.data?.sha256 && <> SHA-256: <code className="break-all">{upload.data.sha256}</code></>}
+                {t('Arquivo enviado.')}{upload.data?.sha256 && <> SHA-256: <code className="break-all">{upload.data.sha256}</code></>}
               </p>}
             </form>
           )}
         </section>
       )}
-      <ConfirmDialog open={visible && discardPath !== null} pending={false} title="Descartar alterações?"
-        description={`As alterações em ${discardPath ?? ''} serão perdidas.`} confirmLabel="Descartar alterações"
+      <ConfirmDialog open={visible && discardPath !== null} pending={false} title={t('Descartar alterações?')}
+        description={t('As alterações em {v1} serão perdidas.', { v1: discardPath ?? '' })} confirmLabel={t('Descartar alterações')}
         onCancel={() => setDiscardPath(null)} onConfirm={() => { if (discardPath) closeEditor(discardPath) }} />
       <ConfirmDialog open={visible && deleteTarget !== null} pending={remove.isPending} title={deleteTarget?.entries.length === 1
-        ? `Excluir ${deleteTarget.entries[0]}?` : `Excluir ${deleteTarget?.entries.length ?? 0} itens?`}
-        description={`Os itens selecionados em “${deleteTarget?.directory || 'Pasta do jogo'}” serão excluídos permanentemente. Pastas selecionadas serão excluídas com todo o conteúdo.`}
-        confirmLabel="Excluir itens" pendingLabel="Excluindo…" onCancel={() => setDeleteTarget(null)}
+        ? t('Excluir {v1}?', { v1: deleteTarget.entries[0] }) : t('Excluir {v1} itens?', { v1: deleteTarget?.entries.length ?? 0 })}
+        description={t('Os itens selecionados em “{v1}” serão excluídos permanentemente. Pastas selecionadas serão excluídas com todo o conteúdo.', { v1: deleteTarget?.directory || 'Pasta do jogo' })}
+        confirmLabel={t('Excluir itens')} pendingLabel="Excluindo…" onCancel={() => setDeleteTarget(null)}
         onConfirm={() => { if (deleteTarget && canChangeEntries && canDelete) remove.mutate(deleteTarget); else setDeleteTarget(null) }} />
     </section>
   )

@@ -18,6 +18,14 @@ Troubleshooting: [bilingual warning codes and failure map](docs/DIAGNOSTICS_PT-B
 
 ---
 
+## 🌐 Languages / Idiomas
+
+The panel is available in **Português (Brasil)** and **English**. The language follows the browser the first time and can be switched at any time with the **PT | EN** toggle (login page and top bar); the choice is remembered in the browser. Dates, numbers and sizes follow the selected language. The AI assistant answers in the language of the question, and its suggestions follow the interface language. Messages that the API returns are translated in the browser.
+
+O painel está disponível em **Português (Brasil)** e **English**. O idioma segue o navegador na primeira visita e pode ser trocado a qualquer momento pelo seletor **PT | EN** (tela de login e barra superior); a escolha fica salva no navegador. Datas, números e tamanhos seguem o idioma escolhido. O assistente de IA responde no idioma da pergunta e suas sugestões seguem o idioma da interface. As mensagens devolvidas pela API são traduzidas no navegador.
+
+**Adding or changing text (developers).** Write user-facing text in Portuguese inside `t('...')` (components use `const { t } = useI18n()`; code outside components uses `translate('...')`; module-level constants use `msg('...')` and render with `t(value)`), with `{name}` placeholders for values. Add the English text to `frontend/src/i18n/en.ts`. Messages the API writes in English go in `frontend/src/i18n/pt.ts`. `npm run i18n:check` fails, and so does `npm run build`, when a string has no translation.
+
 ## 🎮 Supported Games
 
 <table>
@@ -217,10 +225,22 @@ See the [Pterodactyl migration preparation guide](docs/MIGRACAO_PTERODACTYL_PT-B
 | `LocalAssistant__Enabled` | Enables the optional Ollama assistant | `false` |
 | `LocalAssistant__Endpoint` | Fixed private Ollama HTTP(S) origin | Required when enabled |
 | `LocalAssistant__Model` | Installed local Ollama model and tag | Required when enabled |
-| `LocalAssistant__TimeoutSeconds` | Request deadline in seconds, from 10 to 120, including an optional runtime sample | `30` |
-| `LocalAssistant__MaxOutputTokens` | Maximum response tokens, from 16 to 600 | `600` |
+| `LocalAssistant__TimeoutSeconds` | Request deadline in seconds, from 10 to 300, including an optional runtime sample | `90` |
+| `LocalAssistant__MaxOutputTokens` | Maximum response tokens, from 16 to 4096 | `800` |
+| `LocalAssistant__ContextTokens` | Context window sent to the model (`num_ctx`), from 2048 to 32768. Older turns are dropped to fit | `8192` |
+| `LocalAssistant__MaxConcurrent` | Questions answered at the same time, from 1 to 8; more are refused with HTTP 429 | `2` |
+| `LocalAssistant__KeepAlive` | How long Ollama keeps the model loaded after a question, for example `10m` | `10m` |
+| `LocalAssistant__SettingsPath` | JSON file that stores the model an administrator selects in the panel. Defaults to `assistant-settings.json` inside `Security:DataProtectionKeyDirectory` | Optional |
 
-The server **Assistente** tab uses the selected Ollama model. In Compose deployments, place the `LocalAssistant` section in the private JSON loaded by `NodeConfigurationPath`. Run Ollama with a local model on a private network reachable by the API. Set `OLLAMA_NO_CLOUD=1` on the Ollama service for local-only operation. The API sends the question, server name, last known status, and configured resource limits. Users can opt in to a current sample from that server's enrolled node. The sample includes the observed state, CPU and memory measurements when available, and exit information for a stopped container. The assistant can answer from panel configuration when the node has no available sample. Model responses are shown as plain text. [Ollama chat API](https://docs.ollama.com/api/chat) · [Local-only configuration](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+The server **Assistente** tab uses the selected Ollama model, for example one running on an NVIDIA DGX Spark on the private network. Answers stream in as the model writes them. The assistant knows the server's game, version, mod loader and mod lists (Project Zomboid `MOD_IDS` and `WORKSHOP_IDS`), its limits, its non-secret settings and which panel tabs the customer can open; variables whose names suggest a secret are never sent. Administrators can pick the model from the models installed on the Ollama server (`GET /api/admin/assistant`, `PUT /api/admin/assistant/model`) without restarting the API. In Compose deployments, place the `LocalAssistant` section in the private JSON loaded by `NodeConfigurationPath`. Run Ollama with a local model on a private network reachable by the API. Set `OLLAMA_NO_CLOUD=1` on the Ollama service for local-only operation. The API sends the question, server name, last known status, and configured resource limits. Users can opt in to a current sample from that server's enrolled node. The sample includes the observed state, CPU and memory measurements when available, and exit information for a stopped container. The assistant can answer from panel configuration when the node has no available sample. Model responses are shown as plain text. [Ollama chat API](https://docs.ollama.com/api/chat) · [Local-only configuration](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+
+### Project Zomboid mods
+
+Owners and administrators of a Project Zomboid server get a **Mods** tab. It reads and writes the `Mods=` and `WorkshopItems=` lines of the server's `server.ini` on the node (`GET`/`PUT /v1/servers/{id}/files/ini`, which needs `Files:AllowUploads` for writes), because the container no longer re-reads `MOD_IDS` and `WORKSHOP_IDS` once the file exists. Changes are accepted only while the server is stopped and only if the file has not changed since it was read. Workshop items are found by link or number, or imported from a public collection, through Steam's public `ISteamRemoteStorage` API, which needs no key. The Mod ID a Workshop item loads under is read from its metadata or the "Mod ID:" lines of its description and can always be edited by hand; the load order is editable. Searching by name needs a Steam Web API key.
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `Steam__WebApiKey` | Optional Steam Web API key that enables searching Workshop items by name | Not set |
 
 To offer CPU affinity in the deploy wizard, set `AllowedCpuCores` to the logical CPU IDs available on each enrolled Docker node. Apply the `ServerCpuAffinity` migration first. The optional selection restricts which logical CPUs the container can run on while its CPU quota still applies. Servers may share a logical CPU.
 

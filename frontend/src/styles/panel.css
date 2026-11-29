@@ -1367,3 +1367,32 @@ svg {
     font-size: 18px;
   }
 }
+
+.overview-page .section-heading {
+  margin-bottom: 22px;
+}
+.overview-page .section-title {
+  gap: 14px;
+}
+.overview-page .section-title > svg {
+  width: 28px;
+  height: 28px;
+  color: #b184ff;
+}
+.overview-page .section-title h2 {
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.8px;
+  color: #f4f7ff;
+}
+.overview-page .count-badge {
+  font-size: 14px;
+  padding: 3px 9px;
+}
+.overview-page .section-heading .button {
+  margin-left: 4px;
+}
+.overview-page .section-heading .text-button {
+  margin-left: auto;
+}

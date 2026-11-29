@@ -1,5 +1,6 @@
 import type { Server } from '@/types'
 
+import { translate } from '@/i18n'
 export function gameVisual(
   server: Pick<Server, 'name' | 'description' | 'dockerImage'>
 ) {
@@ -8,7 +9,7 @@ export function gameVisual(
   if (/zomboid/.test(value))
     return {
       key: 'zomboid',
-      label: 'Project Zomboid',
+      label: translate('Project Zomboid'),
       cover: '/games/zomboid-cover.png',
       icon: '/games/zomboid-icon.png',
       short: 'PZ',
@@ -16,7 +17,7 @@ export function gameVisual(
   if (/bedrock/.test(value))
     return {
       key: 'bedrock',
-      label: 'Minecraft Bedrock',
+      label: translate('Minecraft Bedrock'),
       cover: '/games/minecraft-cover.png',
       icon: '/games/minecraft-icon.png',
       short: 'MC',
@@ -24,7 +25,7 @@ export function gameVisual(
   if (/minecraft|paper|spigot|fabric/.test(value))
     return {
       key: 'minecraft',
-      label: 'Minecraft Java',
+      label: translate('Minecraft Java'),
       cover: '/games/minecraft-cover.png',
       icon: '/games/minecraft-icon.png',
       short: 'MC',
@@ -32,14 +33,14 @@ export function gameVisual(
   if (/arma|reforger/.test(value))
     return {
       key: 'arma',
-      label: 'Arma Reforger',
+      label: translate('Arma Reforger'),
       cover: '/games/arma-cover.png',
       icon: '',
       short: 'AR',
     }
   return {
     key: 'generic',
-    label: 'Servidor de jogo',
+    label: translate('Servidor de jogo'),
     cover: '',
     icon: '',
     short: 'GS',

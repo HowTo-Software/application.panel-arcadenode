@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { getErrorMessage } from '@/lib/errorHandler'
 import { usePageTitle } from '@/lib/usePageTitle'
 
+import { useI18n } from '@/i18n'
 interface ProfileForm {
   firstName: string
   lastName: string
@@ -21,7 +22,8 @@ interface PasswordForm {
 }
 
 export default function Settings() {
-  usePageTitle('Minha conta')
+  const { t } = useI18n()
+  usePageTitle(t('Minha conta'))
   const { user, updateUser, logout } = useAuthStore()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -43,9 +45,9 @@ export default function Settings() {
     try {
       await authService.updateProfile(data.firstName, data.lastName, data.email)
       updateUser(data)
-      toast.success('Perfil atualizado')
+      toast.success(t('Perfil atualizado'))
     } catch (error) {
-      toast.error(getErrorMessage(error, 'Não foi possível atualizar o perfil'))
+      toast.error(getErrorMessage(error, t('Não foi possível atualizar o perfil')))
     } finally {
       setIsProfileLoading(false)
     }
@@ -53,7 +55,7 @@ export default function Settings() {
 
   const onPasswordSubmit = async (data: PasswordForm) => {
     if (data.newPassword !== data.confirmPassword) {
-      toast.error('As senhas não coincidem')
+      toast.error(t('As senhas não coincidem'))
       return
     }
 
@@ -65,9 +67,9 @@ export default function Settings() {
       queryClient.clear()
       logout()
       navigate('/login', { replace: true })
-      toast.success('Senha alterada. Entre novamente.')
+      toast.success(t('Senha alterada. Entre novamente.'))
     } catch (error) {
-      toast.error(getErrorMessage(error, 'Não foi possível alterar a senha'))
+      toast.error(getErrorMessage(error, t('Não foi possível alterar a senha')))
     } finally {
       setIsPasswordLoading(false)
     }
@@ -77,22 +79,20 @@ export default function Settings() {
     <div className="account-page max-w-3xl">
       <div className="page-heading">
         <div>
-          <h1>Minha conta</h1>
-          <p>Atualize seus dados e mantenha seu acesso protegido.</p>
+          <h1>{t('Minha conta')}</h1>
+          <p>{t('Atualize seus dados e mantenha seu acesso protegido.')}</p>
         </div>
       </div>
 
       {/* Profile Settings */}
       <div className="bg-panel-card border border-panel-border rounded-xl p-6 mb-6">
-        <h2 className="text-lg font-semibold text-white mb-4">
-          Informações pessoais
-        </h2>
+        <h2 className="text-lg font-semibold text-white mb-4">{t('Informações pessoais')}</h2>
         {user && <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-gray-300">
-          <span>ID da conta</span><code className="break-all">{user.id}</code>
+          <span>{t('ID da conta')}</span><code className="break-all">{user.id}</code>
           <button className="button button-secondary" type="button" onClick={() => {
-            void navigator.clipboard.writeText(user.id).then(() => toast.success('ID copiado'))
-              .catch(() => toast.error('Não foi possível copiar o ID'))
-          }}>Copiar ID</button>
+            void navigator.clipboard.writeText(user.id).then(() => toast.success(t('ID copiado')))
+              .catch(() => toast.error(t('Não foi possível copiar o ID')))
+          }}>{t('Copiar ID')}</button>
         </div>}
         <form
           onSubmit={profileForm.handleSubmit(onProfileSubmit)}
@@ -100,23 +100,19 @@ export default function Settings() {
         >
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">
-                Nome
-              </label>
+              <label className="block text-sm font-medium text-gray-300 mb-1">{t('Nome')}</label>
               <input
                 type="text"
-                aria-label="Nome"
+                aria-label={t('Nome')}
                 {...profileForm.register('firstName')}
                 className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">
-                Sobrenome
-              </label>
+              <label className="block text-sm font-medium text-gray-300 mb-1">{t('Sobrenome')}</label>
               <input
                 type="text"
-                aria-label="Sobrenome"
+                aria-label={t('Sobrenome')}
                 {...profileForm.register('lastName')}
                 className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
               />
@@ -124,31 +120,25 @@ export default function Settings() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">
-              Email
-            </label>
+            <label className="block text-sm font-medium text-gray-300 mb-1">{t('Email')}</label>
             <input
               type="email"
-              aria-label="Email"
+              aria-label={t('Email')}
               {...profileForm.register('email', { required: true })}
               className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">
-              Usuário
-            </label>
+            <label className="block text-sm font-medium text-gray-300 mb-1">{t('Usuário')}</label>
             <input
               type="text"
-              aria-label="Usuário"
+              aria-label={t('Usuário')}
               value={user?.username}
               disabled
               className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-gray-400 cursor-not-allowed"
             />
-            <p className="mt-1 text-xs text-gray-500">
-              O nome de usuário não pode ser alterado.
-            </p>
+            <p className="mt-1 text-xs text-gray-500">{t('O nome de usuário não pode ser alterado.')}</p>
           </div>
 
           <button
@@ -156,37 +146,33 @@ export default function Settings() {
             disabled={isProfileLoading}
             className="px-4 py-2 bg-primary-600 hover:bg-primary-700 disabled:bg-primary-800 text-white font-medium rounded-lg transition-colors"
           >
-            {isProfileLoading ? 'Salvando...' : 'Salvar alterações'}
+            {isProfileLoading ? t('Salvando...') : t('Salvar alterações')}
           </button>
         </form>
       </div>
 
       {/* Password Settings */}
       <div className="bg-panel-card border border-panel-border rounded-xl p-6">
-        <h2 className="text-lg font-semibold text-white mb-4">Alterar senha</h2>
+        <h2 className="text-lg font-semibold text-white mb-4">{t('Alterar senha')}</h2>
         <form
           onSubmit={passwordForm.handleSubmit(onPasswordSubmit)}
           className="space-y-4"
         >
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">
-              Senha atual
-            </label>
+            <label className="block text-sm font-medium text-gray-300 mb-1">{t('Senha atual')}</label>
             <input
               type="password"
-              aria-label="Senha atual"
+              aria-label={t('Senha atual')}
               {...passwordForm.register('currentPassword', { required: true })}
               className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">
-              Nova senha
-            </label>
+            <label className="block text-sm font-medium text-gray-300 mb-1">{t('Nova senha')}</label>
             <input
               type="password"
-              aria-label="Nova senha"
+              aria-label={t('Nova senha')}
               {...passwordForm.register('newPassword', {
                 required: true,
                 minLength: 8,
@@ -196,12 +182,10 @@ export default function Settings() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">
-              Confirmar nova senha
-            </label>
+            <label className="block text-sm font-medium text-gray-300 mb-1">{t('Confirmar nova senha')}</label>
             <input
               type="password"
-              aria-label="Confirmar nova senha"
+              aria-label={t('Confirmar nova senha')}
               {...passwordForm.register('confirmPassword', { required: true })}
               className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
@@ -212,7 +196,7 @@ export default function Settings() {
             disabled={isPasswordLoading}
             className="px-4 py-2 bg-primary-600 hover:bg-primary-700 disabled:bg-primary-800 text-white font-medium rounded-lg transition-colors"
           >
-            {isPasswordLoading ? 'Changing...' : 'Alterar senha'}
+            {isPasswordLoading ? t('Changing...') : t('Alterar senha')}
           </button>
         </form>
       </div>

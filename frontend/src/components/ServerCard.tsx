@@ -10,6 +10,7 @@ import type { Server } from '@/types'
 import { gameVisual } from '@/lib/gameVisuals'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 
+import { useI18n, getLocale } from '@/i18n'
 export default function ServerCard({
   server,
   list = false,
@@ -17,13 +18,14 @@ export default function ServerCard({
   server: Server
   list?: boolean
 }) {
+  const { t } = useI18n()
   const game = gameVisual(server)
   const [imageFailed, setImageFailed] = useState(false)
   return (
     <Link
       to={`/servers/${server.id}`}
       className={`server-card ${list ? 'server-card-list' : ''} game-${game.key}`}
-      aria-label={`Gerenciar ${server.name}`}
+      aria-label={t('Gerenciar {name}', { name: server.name })}
     >
       <div className="server-artwork">
         {game.cover && !imageFailed ? (
@@ -57,27 +59,23 @@ export default function ServerCard({
         </div>
       </div>
       <div className="server-card-resources">
-        <span title="Memória alocada">
+        <span title={t('Memória alocada')}>
           <CpuChipIcon />
-          {(server.memoryLimit / 1024).toLocaleString('pt-BR', {
+          {(server.memoryLimit / 1024).toLocaleString(getLocale(), {
             maximumFractionDigits: 1,
-          })}{' '}
-          GB RAM
-        </span>
-        <span title="Armazenamento alocado">
+          })}{' '}{t('GB RAM')}</span>
+        <span title={t('Armazenamento alocado')}>
           <CircleStackIcon />
-          {(server.diskLimit / 1024).toLocaleString('pt-BR', {
+          {(server.diskLimit / 1024).toLocaleString(getLocale(), {
             maximumFractionDigits: 1,
-          })}{' '}
-          GB
-        </span>
+          })}{' '}{t('GB')}</span>
         <span className="server-node" title={server.nodeName}>
           <CubeIcon />
           {server.nodeName}
         </span>
       </div>
       <div className="server-card-footer">
-        <span>Gerenciar servidor</span>
+        <span>{t('Gerenciar servidor')}</span>
         <ArrowUpRightIcon />
       </div>
     </Link>

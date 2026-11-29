@@ -20,6 +20,7 @@ import {
 } from '@heroicons/react/24/outline'
 import clsx from 'clsx'
 
+import { useI18n, getLocale } from '@/i18n'
 type WizardStep = 'cartridge' | 'configure' | 'resources' | 'review'
 
 export default function DeployWizard() {
@@ -29,7 +30,8 @@ export default function DeployWizard() {
 }
 
 function ServerWizard({ eggId }: { eggId?: string }) {
-  usePageTitle('Criar servidor')
+  const { t } = useI18n()
+  usePageTitle(t('Criar servidor'))
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
@@ -102,7 +104,7 @@ function ServerWizard({ eggId }: { eggId?: string }) {
   // Initialize defaults when cartridge detail loads
   useEffect(() => {
     if (cartridgeDetail) {
-      setServerName(`Meu servidor de ${cartridgeDetail.name}`)
+      setServerName(t('Meu servidor de {name}', { name: cartridgeDetail.name }))
       setResources({
         memory: cartridgeDetail.resources?.memory?.recommended || 2048,
         cpu: recommendedCpu,
@@ -118,7 +120,7 @@ function ServerWizard({ eggId }: { eggId?: string }) {
       })
       setVariables(defaultVars)
     }
-  }, [cartridgeDetail, recommendedCpu, runtimeVariables])
+  }, [cartridgeDetail, recommendedCpu, runtimeVariables, t])
 
   const deployMutation = useMutation({
     mutationFn: () =>
@@ -139,15 +141,15 @@ function ServerWizard({ eggId }: { eggId?: string }) {
       navigate(`/servers/${server.id}`)
     },
     onError: (error: unknown) => {
-      toast.error(getErrorMessage(error, 'Não foi possível criar o servidor'))
+      toast.error(getErrorMessage(error, t('Não foi possível criar o servidor')))
     },
   })
 
   const steps: { id: WizardStep; name: string }[] = [
-    { id: 'cartridge', name: 'Jogo' },
-    { id: 'configure', name: 'Configuração' },
-    { id: 'resources', name: 'Recursos' },
-    { id: 'review', name: 'Revisão' },
+    { id: 'cartridge', name: t('Jogo') },
+    { id: 'configure', name: t('Configuração') },
+    { id: 'resources', name: t('Recursos') },
+    { id: 'review', name: t('Revisão') },
   ]
 
   const currentStepIndex = steps.findIndex((s) => s.id === currentStep)
@@ -164,43 +166,43 @@ function ServerWizard({ eggId }: { eggId?: string }) {
 
     if (currentStep === 'cartridge') {
       if (!selectedCartridge || (eggId && selectedCartridge.id !== runtime.data?.cartridgeId)) {
-        newErrors.cartridge = 'Selecione um jogo'
+        newErrors.cartridge = t('Selecione um jogo')
       }
     }
 
     if (currentStep === 'configure') {
       if (!serverName.trim()) {
-        newErrors.serverName = 'Informe o nome do servidor'
+        newErrors.serverName = t('Informe o nome do servidor')
       }
       if (!selectedNode) {
-        newErrors.node = 'Selecione um nó'
+        newErrors.node = t('Selecione um nó')
       }
 
       // Validate required variables
       runtimeVariables.forEach((v) => {
         if (v.required && !variables[v.envVariable]?.trim()) {
-          newErrors[v.envVariable] = `Informe ${v.name}`
+          newErrors[v.envVariable] = t('Informe {name}', { name: v.name })
         }
         if (v.validation?.pattern && variables[v.envVariable]) {
           const regex = new RegExp(v.validation.pattern)
           if (!regex.test(variables[v.envVariable])) {
-            newErrors[v.envVariable] = `Formato inválido para ${v.name}`
+            newErrors[v.envVariable] = t('Formato inválido para {name}', { name: v.name })
           }
         }
       })
     }
 
     if (cpuCores.length > 0 && resources.cpu > cpuCores.length * 100)
-      newErrors.cpuCores = 'Selecione mais núcleos ou reduza a quota de CPU.'
+      newErrors.cpuCores = t('Selecione mais núcleos ou reduza a quota de CPU.')
 
     if ((currentStep === 'resources' || currentStep === 'review') && remaining) {
       const shortages = [
-        resources.memory > remaining.memory && 'memória',
+        resources.memory > remaining.memory && t('memória'),
         remaining.cpu !== null && resources.cpu > remaining.cpu && 'CPU',
         resources.disk > remaining.disk && 'disco',
       ].filter(Boolean)
       if (shortages.length) {
-        newErrors.resources = `O nó tem saldo insuficiente de ${shortages.join(', ')}. Reduza a reserva ou selecione outro nó.`
+        newErrors.resources = t('O nó tem saldo insuficiente de {v1}. Reduza a reserva ou selecione outro nó.', { v1: shortages.join(', ') })
         void queryClient.invalidateQueries({ queryKey: ['nodes'] })
       }
     }
@@ -233,10 +235,8 @@ function ServerWizard({ eggId }: { eggId?: string }) {
     <div className="deploy-page max-w-5xl mx-auto">
       {/* Header */}
       <div className="mb-8">
-        <h1 className="text-2xl font-bold text-white mb-2">Criar servidor</h1>
-        <p className="text-gray-400">
-          Escolha o jogo, ajuste os recursos e prepare seu novo servidor.
-        </p>
+        <h1 className="text-2xl font-bold text-white mb-2">{t('Criar servidor')}</h1>
+        <p className="text-gray-400">{t('Escolha o jogo, ajuste os recursos e prepare seu novo servidor.')}</p>
       </div>
 
       {/* Progress Steps */}
@@ -288,14 +288,12 @@ function ServerWizard({ eggId }: { eggId?: string }) {
         {/* Step 1: Select Cartridge */}
         {currentStep === 'cartridge' && (
           <div>
-            <h2 className="text-xl font-semibold text-white mb-4">
-              Qual será o próximo jogo?
-            </h2>
+            <h2 className="text-xl font-semibold text-white mb-4">{t('Qual será o próximo jogo?')}</h2>
             {eggId && !runtime.data?.cartridgeId ? (
               <p role={runtime.isPending ? 'status' : 'alert'}>
-                {runtime.isPending ? 'Consultando o perfil da egg…' : runtime.isError
-                  ? getErrorMessage(runtime.error, 'Não foi possível carregar o perfil da egg.')
-                  : 'A egg está sem perfil de execução aprovado.'}
+                {runtime.isPending ? t('Consultando o perfil da egg…') : runtime.isError
+                  ? getErrorMessage(runtime.error, t('Não foi possível carregar o perfil da egg.'))
+                  : t('A egg está sem perfil de execução aprovado.')}
               </p>
             ) : (
               <CartridgeSelector selectedCartridge={selectedCartridge} onSelect={handleCartridgeSelect}
@@ -310,8 +308,7 @@ function ServerWizard({ eggId }: { eggId?: string }) {
         {/* Step 2: Configure */}
         {currentStep === 'configure' && cartridgeDetail && (
           <div>
-            <h2 className="text-xl font-semibold text-white mb-4">
-              Configure seu servidor de {cartridgeDetail.name}
+            <h2 className="text-xl font-semibold text-white mb-4">{t('Configure seu servidor de {game}', { game: cartridgeDetail.name })}
             </h2>
 
             {cartridgeDetailLoading ? (
@@ -323,12 +320,10 @@ function ServerWizard({ eggId }: { eggId?: string }) {
                 {/* Basic Settings */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-gray-300 mb-2">
-                      Nome do servidor *
-                    </label>
+                    <label className="block text-sm font-medium text-gray-300 mb-2">{t('Nome do servidor *')}</label>
                     <input
                       type="text"
-                      aria-label="Nome do servidor"
+                      aria-label={t('Nome do servidor')}
                       value={serverName}
                       onChange={(e) => setServerName(e.target.value)}
                       className={clsx(
@@ -346,11 +341,9 @@ function ServerWizard({ eggId }: { eggId?: string }) {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-300 mb-2">
-                      Nó de hospedagem *
-                    </label>
+                    <label className="block text-sm font-medium text-gray-300 mb-2">{t('Nó de hospedagem *')}</label>
                     <select
-                      aria-label="Nó de hospedagem"
+                      aria-label={t('Nó de hospedagem')}
                       value={selectedNode}
                       onChange={(e) => { setSelectedNode(e.target.value); setCpuCores([]) }}
                       className={clsx(
@@ -358,7 +351,7 @@ function ServerWizard({ eggId }: { eggId?: string }) {
                         errors.node ? 'border-red-500' : 'border-panel-border'
                       )}
                     >
-                      <option value="">Selecione um nó</option>
+                      <option value="">{t('Selecione um nó')}</option>
                       {nodes
                         ?.filter((n) => n.isOnline && !n.isMaintenanceMode)
                         .map((node) => (
@@ -374,16 +367,14 @@ function ServerWizard({ eggId }: { eggId?: string }) {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-300 mb-2">
-                    Descrição
-                  </label>
+                  <label className="block text-sm font-medium text-gray-300 mb-2">{t('Descrição')}</label>
                   <textarea
-                    aria-label="Descrição do servidor"
+                    aria-label={t('Descrição do servidor')}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     rows={2}
                     className="w-full bg-panel-dark border border-panel-border rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
-                    placeholder="Uma descrição para identificar o servidor"
+                    placeholder={t('Uma descrição para identificar o servidor')}
                   />
                 </div>
 
@@ -391,17 +382,15 @@ function ServerWizard({ eggId }: { eggId?: string }) {
                 {runtimeVariables.length > 0 && (
                     <div>
                       <div className="flex items-center justify-between mb-4">
-                        <h3 className="text-lg font-medium text-white">
-                          Configurações do jogo
-                        </h3>
+                        <h3 className="text-lg font-medium text-white">{t('Configurações do jogo')}</h3>
                         <button
                           type="button"
                           onClick={() => setShowAdvanced(!showAdvanced)}
                           className="text-sm text-primary-400 hover:text-primary-300"
                         >
                           {showAdvanced
-                            ? 'Ocultar opções avançadas'
-                            : 'Mostrar opções avançadas'}
+                            ? t('Ocultar opções avançadas')
+                            : t('Mostrar opções avançadas')}
                         </button>
                       </div>
                       <DynamicVariableForm
@@ -422,25 +411,23 @@ function ServerWizard({ eggId }: { eggId?: string }) {
         {/* Step 3: Resources */}
         {currentStep === 'resources' && cartridgeDetail && (
           <div>
-            <h2 className="text-xl font-semibold text-white mb-4">
-              Alocação de recursos
-            </h2>
+            <h2 className="text-xl font-semibold text-white mb-4">{t('Alocação de recursos')}</h2>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="bg-panel-dark rounded-xl p-6">
                 <div className="flex items-center gap-3 mb-4">
                   <CpuChipIcon className="w-8 h-8 text-primary-400" />
                   <div>
-                    <h3 className="font-semibold text-white">Memória</h3>
+                    <h3 className="font-semibold text-white">{t('Memória')}</h3>
                     <p className="text-sm text-gray-400">
-                      {remaining ? `${remaining.memory.toLocaleString('pt-BR')} MiB disponíveis no nó` : 'Memória alocada'}
+                      {remaining ? t('{v1} MiB disponíveis no nó', { v1: remaining.memory.toLocaleString(getLocale()) }) : t('Memória alocada')}
                     </p>
                   </div>
                 </div>
                 <div className="space-y-2">
                   <input
                     type="range"
-                    aria-label="Memória do servidor"
+                    aria-label={t('Memória do servidor')}
                     min={cartridgeDetail.resources?.memory?.minimum || 512}
                     max={cartridgeDetail.resources?.memory?.maximum || 16384}
                     step="256"
@@ -455,14 +442,11 @@ function ServerWizard({ eggId }: { eggId?: string }) {
                   />
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-400">
-                      {cartridgeDetail.resources?.memory?.minimum || 512} MB
-                    </span>
+                      {cartridgeDetail.resources?.memory?.minimum || 512}{' '}{t('MB')}</span>
                     <span className="text-white font-medium">
-                      {resources.memory} MB
-                    </span>
+                      {resources.memory}{' '}{t('MB')}</span>
                     <span className="text-gray-400">
-                      {cartridgeDetail.resources?.memory?.maximum || 16384} MB
-                    </span>
+                      {cartridgeDetail.resources?.memory?.maximum || 16384}{' '}{t('MB')}</span>
                   </div>
                 </div>
               </div>
@@ -471,16 +455,16 @@ function ServerWizard({ eggId }: { eggId?: string }) {
                 <div className="flex items-center gap-3 mb-4">
                   <ServerIcon className="w-8 h-8 text-green-400" />
                   <div>
-                    <h3 className="font-semibold text-white">CPU</h3>
+                    <h3 className="font-semibold text-white">{t('CPU')}</h3>
                     <p className="text-sm text-gray-400">
-                      {remaining?.cpu != null ? `${remaining.cpu}% disponíveis no nó` : 'Capacidade de processamento'}
+                      {remaining?.cpu != null ? t('{cpu}% disponíveis no nó', { cpu: remaining.cpu }) : t('Capacidade de processamento')}
                     </p>
                   </div>
                 </div>
                 <div className="space-y-2">
                   <input
                     type="range"
-                    aria-label="CPU do servidor"
+                    aria-label={t('CPU do servidor')}
                     min={minimumCpu}
                     max={maximumCpu}
                     step="25"
@@ -507,7 +491,7 @@ function ServerWizard({ eggId }: { eggId?: string }) {
                 </div>
                 {availableCores && availableCores.length > 0 && (
                   <fieldset className="mt-4">
-                    <legend className="mb-2 text-sm font-medium">Núcleos lógicos (opcional)</legend>
+                    <legend className="mb-2 text-sm font-medium">{t('Núcleos lógicos (opcional)')}</legend>
                     <div className="flex flex-wrap gap-3">
                       {availableCores.map((core) => (
                         <label key={core} className="flex items-center gap-1 text-sm">
@@ -522,7 +506,7 @@ function ServerWizard({ eggId }: { eggId?: string }) {
                       ))}
                     </div>
                     {cpuCores.length > 0 && resources.cpu > cpuCores.length * 100 &&
-                      <p role="alert" className="mt-2 text-sm text-red-400">Selecione mais núcleos ou reduza a quota de CPU.</p>}
+                      <p role="alert" className="mt-2 text-sm text-red-400">{t('Selecione mais núcleos ou reduza a quota de CPU.')}</p>}
                   </fieldset>
                 )}
               </div>
@@ -531,16 +515,16 @@ function ServerWizard({ eggId }: { eggId?: string }) {
                 <div className="flex items-center gap-3 mb-4">
                   <CircleStackIcon className="w-8 h-8 text-blue-400" />
                   <div>
-                    <h3 className="font-semibold text-white">Disco</h3>
+                    <h3 className="font-semibold text-white">{t('Disco')}</h3>
                     <p className="text-sm text-gray-400">
-                      {remaining ? `${remaining.disk.toLocaleString('pt-BR')} MiB disponíveis no nó` : 'Espaço em disco'}
+                      {remaining ? t('{v1} MiB disponíveis no nó', { v1: remaining.disk.toLocaleString(getLocale()) }) : t('Espaço em disco')}
                     </p>
                   </div>
                 </div>
                 <div className="space-y-2">
                   <input
                     type="range"
-                    aria-label="Disco do servidor"
+                    aria-label={t('Disco do servidor')}
                     min={cartridgeDetail.resources?.disk?.minimum || 1024}
                     max={
                       (cartridgeDetail.resources?.disk?.minimum || 1024) * 10
@@ -560,20 +544,15 @@ function ServerWizard({ eggId }: { eggId?: string }) {
                       {(
                         (cartridgeDetail.resources?.disk?.minimum || 1024) /
                         1024
-                      ).toFixed(0)}{' '}
-                      GB
-                    </span>
+                      ).toFixed(0)}{' '}{t('GB')}</span>
                     <span className="text-white font-medium">
-                      {(resources.disk / 1024).toFixed(1)} GB
-                    </span>
+                      {(resources.disk / 1024).toFixed(1)}{' '}{t('GB')}</span>
                     <span className="text-gray-400">
                       {(
                         ((cartridgeDetail.resources?.disk?.minimum || 1024) *
                           10) /
                         1024
-                      ).toFixed(0)}{' '}
-                      GB
-                    </span>
+                      ).toFixed(0)}{' '}{t('GB')}</span>
                   </div>
                 </div>
               </div>
@@ -582,9 +561,7 @@ function ServerWizard({ eggId }: { eggId?: string }) {
             {/* Port Information */}
             {cartridgeDetail.ports && cartridgeDetail.ports.length > 0 && (
               <div className="mt-6">
-                <h3 className="text-lg font-medium text-white mb-4">
-                  Portas de rede
-                </h3>
+                <h3 className="text-lg font-medium text-white mb-4">{t('Portas de rede')}</h3>
                 <div className="bg-panel-dark rounded-xl p-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {cartridgeDetail.ports.map((port) => (
@@ -621,7 +598,7 @@ function ServerWizard({ eggId }: { eggId?: string }) {
         {/* Step 4: Review */}
         {currentStep === 'review' && cartridgeDetail && (
           <div>
-            <h2 className="text-xl font-semibold text-white mb-4">Revisão</h2>
+            <h2 className="text-xl font-semibold text-white mb-4">{t('Revisão')}</h2>
 
             <div className="space-y-6">
               {/* Summary Card */}
@@ -666,27 +643,26 @@ function ServerWizard({ eggId }: { eggId?: string }) {
               {/* Configuration Summary */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="bg-panel-dark rounded-xl p-4">
-                  <h4 className="font-medium text-white mb-3">Recursos</h4>
+                  <h4 className="font-medium text-white mb-3">{t('Recursos')}</h4>
                   <div className="space-y-2 text-sm">
                     <div className="flex justify-between">
-                      <span className="text-gray-400">Memória</span>
-                      <span className="text-white">{resources.memory} MB</span>
+                      <span className="text-gray-400">{t('Memória')}</span>
+                      <span className="text-white">{resources.memory}{' '}{t('MB')}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-gray-400">CPU</span>
+                      <span className="text-gray-400">{t('CPU')}</span>
                       <span className="text-white">{resources.cpu}%</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-gray-400">Disco</span>
+                      <span className="text-gray-400">{t('Disco')}</span>
                       <span className="text-white">
-                        {(resources.disk / 1024).toFixed(1)} GB
-                      </span>
+                        {(resources.disk / 1024).toFixed(1)}{' '}{t('GB')}</span>
                     </div>
                   </div>
                 </div>
 
                 <div className="bg-panel-dark rounded-xl p-4">
-                  <h4 className="font-medium text-white mb-3">Rede</h4>
+                  <h4 className="font-medium text-white mb-3">{t('Rede')}</h4>
                   <div className="space-y-2 text-sm">
                     {cartridgeDetail.ports?.map((port) => (
                       <div key={port.name} className="flex justify-between">
@@ -702,9 +678,7 @@ function ServerWizard({ eggId }: { eggId?: string }) {
 
               {/* Key Settings */}
               <div className="bg-panel-dark rounded-xl p-4">
-                <h4 className="font-medium text-white mb-3">
-                  Configurações principais
-                </h4>
+                <h4 className="font-medium text-white mb-3">{t('Configurações principais')}</h4>
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
                   {runtimeVariables
                     .filter((v) => v.required || v.userEditable)
@@ -725,11 +699,9 @@ function ServerWizard({ eggId }: { eggId?: string }) {
 
               {/* Node Info */}
               <div className="bg-panel-dark rounded-xl p-4">
-                <h4 className="font-medium text-white mb-3">
-                  Destino de hospedagem
-                </h4>
+                <h4 className="font-medium text-white mb-3">{t('Destino de hospedagem')}</h4>
                 <div className="text-sm">
-                  <span className="text-gray-400">Nó: </span>
+                  <span className="text-gray-400">{t('Nó:')}{' '}</span>
                   <span className="text-white">
                     {hostingNode?.name || selectedNode}
                   </span>
@@ -741,13 +713,11 @@ function ServerWizard({ eggId }: { eggId?: string }) {
                   <div className="flex gap-3">
                     <ExclamationTriangleIcon className="w-5 h-5 text-red-500 flex-shrink-0" />
                     <div>
-                      <p className="text-red-400">
-                        Não foi possível criar o servidor. Tente novamente.
-                      </p>
+                      <p className="text-red-400">{t('Não foi possível criar o servidor. Tente novamente.')}</p>
                       <p className="text-red-400/70 text-sm mt-1">
                         {getErrorMessage(
                           deployMutation.error,
-                          'Erro desconhecido'
+                          t('Erro desconhecido')
                         )}
                       </p>
                     </div>
@@ -772,7 +742,7 @@ function ServerWizard({ eggId }: { eggId?: string }) {
           className="flex items-center gap-2 px-4 py-2 bg-panel-dark hover:bg-panel-border text-white font-medium rounded-lg transition-colors"
         >
           <ArrowLeftIcon className="w-5 h-5" />
-          {currentStepIndex === 0 ? 'Cancelar' : 'Voltar'}
+          {currentStepIndex === 0 ? t('Cancelar') : t('Voltar')}
         </button>
 
         {currentStep === 'review' ? (
@@ -783,14 +753,10 @@ function ServerWizard({ eggId }: { eggId?: string }) {
           >
             {deployMutation.isPending ? (
               <>
-                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white" />
-                Criando servidor...
-              </>
+                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white" />{t('Criando servidor...')}</>
             ) : (
               <>
-                <ServerIcon className="w-5 h-5" />
-                Criar servidor
-              </>
+                <ServerIcon className="w-5 h-5" />{t('Criar servidor')}</>
             )}
           </button>
         ) : (
@@ -798,9 +764,7 @@ function ServerWizard({ eggId }: { eggId?: string }) {
             onClick={handleNext}
             disabled={currentStep === 'configure' && cartridgeDetailLoading}
             className="flex items-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white font-medium rounded-lg transition-colors"
-          >
-            Continuar
-            <ArrowRightIcon className="w-5 h-5" />
+          >{t('Continuar')}<ArrowRightIcon className="w-5 h-5" />
           </button>
         )}
       </div>

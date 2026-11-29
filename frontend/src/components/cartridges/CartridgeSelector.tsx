@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { cartridgeService } from '@/services/api'
 import type { CartridgeListItem } from '@/types'
 
+import { useI18n } from '@/i18n'
 interface CartridgeSelectorProps {
   runtimeCartridgeId?: string
   selectedCartridge: CartridgeListItem | null
@@ -14,6 +15,7 @@ export function CartridgeSelector({
   selectedCartridge,
   onSelect,
 }: CartridgeSelectorProps) {
+  const { t } = useI18n()
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
 
@@ -57,7 +59,7 @@ export function CartridgeSelector({
         <div className="flex-1">
           <input
             type="text"
-            placeholder="Buscar jogos..."
+            placeholder={t('Buscar jogos...')}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-primary-500"
@@ -68,7 +70,7 @@ export function CartridgeSelector({
           onChange={(e) => setSelectedCategory(e.target.value || null)}
           className="px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
         >
-          <option value="">Todas as categorias</option>
+          <option value="">{t('Todas as categorias')}</option>
           {categories.map((cat) => (
             <option key={cat.name} value={cat.name}>
               {cat.name} ({cat.count})
@@ -90,9 +92,7 @@ export function CartridgeSelector({
       </div>
 
       {filteredCartridges.length === 0 && (
-        <div className="text-center py-12 text-gray-400">
-          Nenhum jogo encontrado para esta busca.
-        </div>
+        <div className="text-center py-12 text-gray-400">{t('Nenhum jogo encontrado para esta busca.')}</div>
       )}
     </div>
   )
@@ -109,6 +109,7 @@ function CartridgeCard({
   isSelected,
   onSelect,
 }: CartridgeCardProps) {
+  const { t } = useI18n()
   const [iconFailed, setIconFailed] = useState(false)
 
   return (
@@ -164,8 +165,8 @@ function CartridgeCard({
 
           {/* Specs */}
           <div className="flex gap-4 mt-2 text-xs text-gray-500">
-            <span>💾 {cartridge.recommendedMemory} MB</span>
-            <span>🔌 Port {cartridge.defaultPort}</span>
+            <span>💾 {cartridge.recommendedMemory}{' '}{t('MB')}</span>
+            <span>{t('🔌 Port')}{' '}{cartridge.defaultPort}</span>
           </div>
         </div>
 

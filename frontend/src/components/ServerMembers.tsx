@@ -6,37 +6,39 @@ import { hasServerPermission } from '@/lib/serverPermissions'
 import { serverService } from '@/services/api'
 import type { ServerMember } from '@/types'
 
+import { useI18n, msg } from '@/i18n'
 const preview = import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE === 'true'
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
 const permissionGroups = {
-  'Operação': {
-    'websocket.connect': 'Ler o console', 'control.console': 'Enviar comandos',
-    'control.start': 'Iniciar', 'control.stop': 'Parar', 'control.restart': 'Reiniciar',
+  [msg('Operação')]: {
+    'websocket.connect': msg('Ler o console'), 'control.console': msg('Enviar comandos'),
+    'control.start': msg('Iniciar'), 'control.stop': msg('Parar'), 'control.restart': msg('Reiniciar'),
   },
-  'Arquivos': {
-    'file.read': 'Listar arquivos', 'file.read-content': 'Ler e baixar arquivos',
-    'file.create': 'Criar, copiar, editar e extrair arquivos', 'file.update': 'Mover, renomear e alterar permissões de arquivos',
-    'file.archive': 'Compactar arquivos e pastas',
-    'file.delete': 'Excluir arquivos e pastas',
+  [msg('Arquivos')]: {
+    'file.read': msg('Listar arquivos'), 'file.read-content': msg('Ler e baixar arquivos'),
+    'file.create': msg('Criar, copiar, editar e extrair arquivos'), 'file.update': msg('Mover, renomear e alterar permissões de arquivos'),
+    'file.archive': msg('Compactar arquivos e pastas'),
+    'file.delete': msg('Excluir arquivos e pastas'),
   },
-  'Backups': {
-    'backup.read': 'Listar backups', 'backup.create': 'Criar backups', 'backup.download': 'Baixar backups',
-    'backup.restore': 'Preparar restauração', 'backup.delete': 'Proteger e excluir backups',
+  [msg('Backups')]: {
+    'backup.read': msg('Listar backups'), 'backup.create': msg('Criar backups'), 'backup.download': msg('Baixar backups'),
+    'backup.restore': msg('Preparar restauração'), 'backup.delete': msg('Proteger e excluir backups'),
   },
-  'Agendamentos': {
-    'schedule.read': 'Listar agendas', 'schedule.create': 'Criar agendas',
-    'schedule.update': 'Ativar e pausar agendas', 'schedule.delete': 'Excluir agendas',
+  [msg('Agendamentos')]: {
+    'schedule.read': msg('Listar agendas'), 'schedule.create': msg('Criar agendas'),
+    'schedule.update': msg('Ativar e pausar agendas'), 'schedule.delete': msg('Excluir agendas'),
   },
-  'Membros': {
-    'user.read': 'Listar membros', 'user.create': 'Adicionar membros',
-    'user.update': 'Editar permissões de membros', 'user.delete': 'Revogar acesso de membros',
+  [msg('Membros')]: {
+    'user.read': msg('Listar membros'), 'user.create': msg('Adicionar membros'),
+    'user.update': msg('Editar permissões de membros'), 'user.delete': msg('Revogar acesso de membros'),
   },
-  'Painel': { 'settings.rename': 'Editar nome e descrição', 'integration.ai': 'Usar o assistente local' },
+  [msg('Painel')]: { 'settings.rename': msg('Editar nome e descrição'), 'integration.ai': msg('Usar o assistente local') },
 }
 
 type MemberChange = { userId: string; operation: 'remove' } | { userId: string; operation: 'create' | 'update'; permissions: string[] }
 
 export default function ServerMembers({ serverId, sharedPermissions }: { serverId: string; sharedPermissions?: string[] | null }) {
+  const { t } = useI18n()
   const canList = hasServerPermission(sharedPermissions, 'user.read')
   const canCreate = hasServerPermission(sharedPermissions, 'user.create')
   const canUpdate = hasServerPermission(sharedPermissions, 'user.update')
@@ -62,7 +64,7 @@ export default function ServerMembers({ serverId, sharedPermissions }: { serverI
       ? serverService.removeMember(serverId, action.userId)
       : serverService.setMemberPermissions(serverId, action.userId, action.permissions, action.operation),
     onSuccess: (_, action) => {
-      setNotice(action.operation === 'remove' ? 'Acesso revogado.' : 'Acesso salvo.')
+      setNotice(action.operation === 'remove' ? t('Acesso revogado.') : t('Acesso salvo.'))
       if (action.operation !== 'remove' || editing?.userId === action.userId) resetEditor()
       setRevokeId('')
       setRemoving(null)
@@ -85,28 +87,28 @@ export default function ServerMembers({ serverId, sharedPermissions }: { serverI
 
   return (
     <section className="space-y-5 rounded-xl border border-panel-border bg-panel-card p-5" aria-labelledby="server-members-heading">
-      <h3 id="server-members-heading" className="font-semibold">Compartilhar acesso</h3>
-      {preview && <p className="text-sm text-gray-400">O compartilhamento fica disponível no painel conectado.</p>}
-      {!preview && canList && members.isPending && <p role="status">Carregando membros…</p>}
-      {canList && members.isError && <p role="alert" className="text-red-400">Não foi possível carregar os membros.</p>}
+      <h3 id="server-members-heading" className="font-semibold">{t('Compartilhar acesso')}</h3>
+      {preview && <p className="text-sm text-gray-400">{t('O compartilhamento fica disponível no painel conectado.')}</p>}
+      {!preview && canList && members.isPending && <p role="status">{t('Carregando membros…')}</p>}
+      {canList && members.isError && <p role="alert" className="text-red-400">{t('Não foi possível carregar os membros.')}</p>}
       {notice && <p role="status" className="text-sm text-gray-300">{notice}</p>}
-      {change.isError && <p role="alert" className="text-sm text-red-400">{getErrorMessage(change.error, 'Não foi possível alterar o acesso.')}</p>}
+      {change.isError && <p role="alert" className="text-sm text-red-400">{getErrorMessage(change.error, t('Não foi possível alterar o acesso.'))}</p>}
       {canList && members.data && <>
-        {members.data.members.length === 0 && <p className="text-sm text-gray-400">Nenhuma conta tem acesso compartilhado.</p>}
+        {members.data.members.length === 0 && <p className="text-sm text-gray-400">{t('Nenhuma conta tem acesso compartilhado.')}</p>}
         <ul className="divide-y divide-panel-border">
           {members.data.members.map((member) => (
             <li key={member.userId} className="flex flex-wrap items-center justify-between gap-3 py-3">
               <div>
                 <h4 className="font-medium">{member.username}</h4>
-                <p className="text-sm text-gray-400">{!member.isActive ? 'Conta inativa' : member.permissions.length === 1 ? '1 permissão' : `${member.permissions.length} permissões`}</p>
+                <p className="text-sm text-gray-400">{!member.isActive ? t('Conta inativa') : member.permissions.length === 1 ? t('1 permissão') : t('{length} permissões', { length: member.permissions.length })}</p>
               </div>
               {(member.canEdit || member.canRemove) && <div className="flex flex-wrap gap-2">
                 {canUpdate && member.canEdit && <button type="button" className="button button-secondary" disabled={change.isPending}
-                  aria-label={`Editar acesso de ${member.username}`} onClick={() => {
+                  aria-label={t('Editar acesso de {username}', { username: member.username })} onClick={() => {
                     change.reset(); setNotice(''); setEditing(member); setUserId(member.userId); setPermissions(member.permissions)
-                  }}>Editar</button>}
+                  }}>{t('Editar')}</button>}
                 {canDelete && member.canRemove && <button type="button" className="button button-secondary" disabled={change.isPending}
-                  aria-label={`Revogar acesso de ${member.username}`} onClick={() => { change.reset(); setNotice(''); setRemoving(member) }}>Revogar</button>}
+                  aria-label={t('Revogar acesso de {username}', { username: member.username })} onClick={() => { change.reset(); setNotice(''); setRemoving(member) }}>{t('Revogar')}</button>}
               </div>}
             </li>
           ))}
@@ -114,31 +116,29 @@ export default function ServerMembers({ serverId, sharedPermissions }: { serverI
       </>}
       {!preview && canWrite && (!canList || members.isSuccess) && (
         <form onSubmit={submit} className="space-y-4 border-t border-panel-border pt-4">
-          <h4 className="font-medium">{editing ? `Editar acesso de ${editing.username}` : operation === 'create' ? 'Adicionar membro' : 'Editar acesso'}</h4>
-          {!canList && canCreate && canUpdate && <label className="block max-w-md text-sm">Ação
-            <select className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-dark px-3 py-2"
+          <h4 className="font-medium">{editing ? t('Editar acesso de {username}', { username: editing.username }) : operation === 'create' ? t('Adicionar membro') : t('Editar acesso')}</h4>
+          {!canList && canCreate && canUpdate && <label className="block max-w-md text-sm">{t('Ação')}<select className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-dark px-3 py-2"
               value={directOperation} disabled={change.isPending}
               onChange={(event) => { setDirectOperation(event.target.value as 'create' | 'update'); setPermissions([]) }}>
-              <option value="create">Adicionar membro</option><option value="update">Editar acesso</option>
+              <option value="create">{t('Adicionar membro')}</option><option value="update">{t('Editar acesso')}</option>
             </select>
           </label>}
-          <label className="block max-w-md text-sm">ID da conta
-            <input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-dark px-3 py-2 font-mono"
+          <label className="block max-w-md text-sm">{t('ID da conta')}<input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-dark px-3 py-2 font-mono"
               value={userId} onChange={(event) => setUserId(event.target.value)} readOnly={!!editing}
               disabled={change.isPending} maxLength={36} required />
           </label>
-          <p className="text-sm text-gray-400">A conta encontra o próprio ID em Minha conta. Sem opções marcadas, ela pode ver o servidor e as estatísticas.</p>
-          {!canList && operation === 'update' && <p className="text-sm text-gray-400">Selecione todas as permissões que a conta deve ter após a edição.</p>}
+          <p className="text-sm text-gray-400">{t('A conta encontra o próprio ID em Minha conta. Sem opções marcadas, ela pode ver o servidor e as estatísticas.')}</p>
+          {!canList && operation === 'update' && <p className="text-sm text-gray-400">{t('Selecione todas as permissões que a conta deve ter após a edição.')}</p>}
           <div className="grid gap-4 lg:grid-cols-2">
             {availableGroups.map(({ group, permissions: names }) => (
               <fieldset key={group} disabled={change.isPending} className="space-y-2 rounded-lg border border-panel-border px-3 pb-3">
-                <legend className="px-1 text-sm font-medium">{group}</legend>
+                <legend className="px-1 text-sm font-medium">{t(group)}</legend>
                 {names.map(([name, label]) => (
                   <label key={name} className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={permissions.includes(name)} onChange={(event) => {
                       const checked = event.target.checked
                       setPermissions((previous) => checked ? [...previous, name] : previous.filter((value) => value !== name))
-                    }} />{label}
+                    }} />{t(label)}
                   </label>
                 ))}
               </fieldset>
@@ -146,9 +146,9 @@ export default function ServerMembers({ serverId, sharedPermissions }: { serverI
           </div>
           <div className="flex flex-wrap gap-2">
             <button className="button button-primary" disabled={change.isPending || !uuid.test(userId.trim())}>
-              {change.isPending ? 'Salvando…' : 'Salvar acesso'}
+              {change.isPending ? t('Salvando…') : t('Salvar acesso')}
             </button>
-            {editing && <button type="button" className="button button-secondary" disabled={change.isPending} onClick={resetEditor}>Cancelar</button>}
+            {editing && <button type="button" className="button button-secondary" disabled={change.isPending} onClick={resetEditor}>{t('Cancelar')}</button>}
           </div>
         </form>
       )}
@@ -160,16 +160,15 @@ export default function ServerMembers({ serverId, sharedPermissions }: { serverI
           setRemoving({ userId: revokeId.trim() })
         }
       }}>
-        <h4 className="font-medium">Revogar acesso</h4>
-        <label className="block max-w-md text-sm">ID da conta a revogar
-          <input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-dark px-3 py-2 font-mono"
+        <h4 className="font-medium">{t('Revogar acesso')}</h4>
+        <label className="block max-w-md text-sm">{t('ID da conta a revogar')}<input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-dark px-3 py-2 font-mono"
             value={revokeId} onChange={(event) => setRevokeId(event.target.value)} disabled={change.isPending} maxLength={36} required />
         </label>
-        <button className="button button-secondary" disabled={change.isPending || !uuid.test(revokeId.trim())}>Revogar acesso</button>
+        <button className="button button-secondary" disabled={change.isPending || !uuid.test(revokeId.trim())}>{t('Revogar acesso')}</button>
       </form>}
-      <ConfirmDialog open={canDelete && removing !== null} pending={change.isPending} title="Revogar acesso?"
-        description={`${removing?.username ?? 'A conta'} perderá o acesso compartilhado a este servidor.`}
-        confirmLabel="Revogar acesso" pendingLabel="Revogando…" onCancel={() => setRemoving(null)}
+      <ConfirmDialog open={canDelete && removing !== null} pending={change.isPending} title={t('Revogar acesso?')}
+        description={t('{v1} perderá o acesso compartilhado a este servidor.', { v1: removing?.username ?? 'A conta' })}
+        confirmLabel={t('Revogar acesso')} pendingLabel="Revogando…" onCancel={() => setRemoving(null)}
         onConfirm={() => { if (canDelete && removing) change.mutate({ userId: removing.userId, operation: 'remove' }) }} />
     </section>
   )
