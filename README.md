@@ -183,6 +183,18 @@ ArcadeNode/
 
 Server schedules are available under `/api/servers/{serverId}/schedules`. Owners and administrators can list or create schedules, set activity with `PUT /{scheduleId}/activity`, and delete with `DELETE /{scheduleId}`. Schedules use five-field UTC cron and accept up to five ordered console or power tasks with an optional delay. Apply the `IndexPendingSchedules` migration before enabling the worker. Set `Schedules__Enabled=false` to pause execution for maintenance. The worker advances the next occurrence before issuing a task. Interrupted runs are skipped. [Cronos](https://github.com/HangfireIO/Cronos)
 
+### API keys
+
+Personal keys (`anp_…`, created under **My account**) and application keys (`ana_…`, created by a SuperAdmin under **Administration → API**) authenticate with `Authorization: Bearer <key>`. Access is denied by default, keys can never manage keys or the account, and they support IP/CIDR allow-lists and expiry. [Details](docs/API_KEYS.md) · [Backend security review](docs/SECURITY_REVIEW_BACKEND.md)
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| GET/POST | `/api/account/api-keys` | List / create personal keys (session only) |
+| DELETE | `/api/account/api-keys/{id}` | Revoke a personal key |
+| GET/POST | `/api/admin/api-keys` | List / create application keys (SuperAdmin, session only) |
+| DELETE | `/api/admin/api-keys/{id}` | Revoke an application key |
+| GET | `/api/nodes/{id}/hardware` | Real CPU, memory, load and free disk of a node next to its reservations |
+
 ### Nodes (Admin)
 
 | Method | Endpoint | Description |

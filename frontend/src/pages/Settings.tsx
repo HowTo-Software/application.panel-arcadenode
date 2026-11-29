@@ -1,4 +1,6 @@
 import { useState } from 'react'
+
+import { ApiKeysPanel } from '@/components/ApiKeysPanel'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
@@ -200,6 +202,8 @@ export default function Settings() {
           </button>
         </form>
       </div>
+
+      <ApiKeysPanel kind="personal" />
     </div>
   )
 }

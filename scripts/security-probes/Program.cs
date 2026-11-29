@@ -441,6 +441,18 @@ public static class Runner
                 }
                 Assert(demoted.Status == HttpStatusCode.Unauthorized, "An application key outlived its creator being SuperAdmin");
             });
+            await Check("Node hardware reports reservations from the database and is limited to administrators", async () =>
+            {
+                using var denied = await owner.GetAsync($"/api/nodes/{fixture.SecondNodeId}/hardware");
+                Assert(denied.StatusCode == HttpStatusCode.Forbidden, "A regular user read node hardware");
+                var hardware = await admin.GetFromJsonAsync<JsonElement>($"/api/nodes/{fixture.SecondNodeId}/hardware");
+                Assert(hardware.GetProperty("memoryReservedMiB").GetInt64() == 4096 && hardware.GetProperty("diskReservedMiB").GetInt64() == 10240 &&
+                    hardware.GetProperty("cpuReservedPercent").GetInt64() == 100 && hardware.GetProperty("serverCount").GetInt32() == 1,
+                    "The reserved figures do not match the servers placed on the node");
+                Assert(!hardware.GetProperty("agentAvailable").GetBoolean(), "A node without a file agent claimed to report its machine");
+                using var missing = await admin.GetAsync($"/api/nodes/{Guid.NewGuid()}/hardware");
+                Assert(missing.StatusCode == HttpStatusCode.NotFound, "An unknown node did not return 404");
+            });
             await Check("Catalog and deployment templates are not exposed to regular users", async () =>
             {
                 foreach (var path in new[] { "/api/cartridges", "/api/cartridges/categories", "/api/deployment/templates" })
