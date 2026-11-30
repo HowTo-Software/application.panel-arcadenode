@@ -79,8 +79,12 @@ internal static class NodeProgram
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(_ =>
-                RateLimitPartition.GetConcurrencyLimiter("downloads", _ => new ConcurrencyLimiterOptions { PermitLimit = 4, QueueLimit = 0 }));
+            // Upload-session chunks need as many permits as the panel is allowed to send in parallel.
+            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+                context.Request.Path.Value?.Contains("/files/upload-sessions", StringComparison.Ordinal) == true
+                    ? RateLimitPartition.GetConcurrencyLimiter("upload-sessions", _ => new ConcurrencyLimiterOptions
+                        { PermitLimit = GameFileTransfer.SessionMaxParallelChunks * 2, QueueLimit = 0 })
+                    : RateLimitPartition.GetConcurrencyLimiter("downloads", _ => new ConcurrencyLimiterOptions { PermitLimit = 4, QueueLimit = 0 }));
         });
 
         const int maxFileBytes = 8 * 1024 * 1024;
@@ -313,6 +317,115 @@ internal static class NodeProgram
                 return Results.StatusCode(StatusCodes.Status504GatewayTimeout);
             }
             finally { uploadSlots.Release(); }
+        });
+        app.MapGet("/v1/capabilities", (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (!context.Request.IsHttps || !IsApproved(context.Connection.ClientCertificate))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return Results.Json(new
+            {
+                uploadSessions = uploadsEnabled,
+                maxFileBytes = GameFileTransfer.MaximumSessionBytes,
+                chunkBytes = GameFileTransfer.SessionChunkBytes,
+                maxParallelChunks = GameFileTransfer.SessionMaxParallelChunks
+            });
+        });
+
+        // Chunked, resumable uploads. The panel derives the session id; the node only trusts its pinned certificate.
+        IResult? SessionGuard(Guid id, string? sessionId, HttpContext context, out NodeVolumes.Lease? lease)
+        {
+            lease = null;
+            context.Response.Headers.CacheControl = "no-store";
+            if (!context.Request.IsHttps || !IsApproved(context.Connection.ClientCertificate))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!uploadsEnabled) return Results.StatusCode(StatusCodes.Status405MethodNotAllowed);
+            if (sessionId is not null && (sessionId.Length != 32 || sessionId.AsSpan().IndexOfAnyExcept("0123456789abcdef") >= 0))
+                return Results.BadRequest();
+            lease = volumes.Open(id);
+            return lease is null ? Results.NotFound() : null;
+        }
+        IResult SessionFailure(Exception error) => error switch
+        {
+            ArgumentException => Results.BadRequest(),
+            LinuxGameFiles.UploadIncompleteException => Results.StatusCode(StatusCodes.Status422UnprocessableEntity),
+            IOException io when io is DirectoryNotFoundException or FileNotFoundException ||
+                io.InnerException is System.ComponentModel.Win32Exception { NativeErrorCode: 2 or 18 or 20 or 40 } => Results.NotFound(),
+            IOException => Results.StatusCode(StatusCodes.Status422UnprocessableEntity),
+            _ => Results.StatusCode(StatusCodes.Status500InternalServerError)
+        };
+        app.MapPost("/v1/servers/{id:guid}/files/upload-sessions/{sessionId}", async (Guid id, string sessionId, string path, long size, HttpContext context) =>
+        {
+            if (SessionGuard(id, sessionId, context, out var lease) is { } rejected) return rejected;
+            using var _ = lease;
+            if (size is < 0 or > GameFileTransfer.MaximumSessionBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            try
+            {
+                var state = await lease!.Volume.OpenUploadSessionAsync(path, sessionId, size, timeout.Token);
+                return state is null ? Results.Conflict()
+                    : Results.Json(new { completed = state.Completed, chunkBytes = state.ChunkBytes });
+            }
+            catch (Exception error) when (error is IOException or ArgumentException) { return SessionFailure(error); }
+            catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+            {
+                return Results.StatusCode(StatusCodes.Status504GatewayTimeout);
+            }
+        });
+        app.MapPut("/v1/servers/{id:guid}/files/upload-sessions/{sessionId}/chunks/{index:int}", async (Guid id, string sessionId, int index,
+            string path, long size, HttpContext context) =>
+        {
+            if (SessionGuard(id, sessionId, context, out var lease) is { } rejected) return rejected;
+            using var _ = lease;
+            if (!string.Equals(context.Request.ContentType, "application/octet-stream", StringComparison.OrdinalIgnoreCase))
+                return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+            if (context.Request.ContentLength is not { } length) return Results.StatusCode(StatusCodes.Status411LengthRequired);
+            if (length > GameFileTransfer.SessionChunkBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+            if (context.Request.Headers["X-Chunk-Sha256"].ToString() is not { Length: 64 } checksum) return Results.BadRequest();
+            var bodyLimit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (bodyLimit is { IsReadOnly: false }) bodyLimit.MaxRequestBodySize = GameFileTransfer.SessionChunkBytes;
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            timeout.CancelAfter(TimeSpan.FromSeconds(GameFileTransfer.ChunkTimeoutSeconds));
+            try
+            {
+                return await lease!.Volume.WriteUploadChunkAsync(path, sessionId, size, index, checksum, context.Request.Body, length, timeout.Token)
+                    == LinuxGameFiles.ChunkOutcome.Stored ? Results.NoContent() : Results.StatusCode(StatusCodes.Status422UnprocessableEntity);
+            }
+            catch (Exception error) when (error is IOException or ArgumentException or OverflowException) { return SessionFailure(error); }
+            catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+            {
+                return Results.StatusCode(StatusCodes.Status504GatewayTimeout);
+            }
+        });
+        app.MapPost("/v1/servers/{id:guid}/files/upload-sessions/{sessionId}/complete", async (Guid id, string sessionId, string path, long size, HttpContext context) =>
+        {
+            if (SessionGuard(id, sessionId, context, out var lease) is { } rejected) return rejected;
+            using var _ = lease;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            timeout.CancelAfter(TimeSpan.FromSeconds(GameFileTransfer.SessionFinishTimeoutSeconds));
+            try
+            {
+                var sha256 = await lease!.Volume.CompleteUploadSessionAsync(path, sessionId, size, timeout.Token);
+                return sha256 is null ? Results.Conflict() : Results.Json(new { sha256 }, statusCode: StatusCodes.Status201Created);
+            }
+            catch (Exception error) when (error is IOException or ArgumentException) { return SessionFailure(error); }
+            catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+            {
+                return Results.StatusCode(StatusCodes.Status504GatewayTimeout);
+            }
+        });
+        app.MapDelete("/v1/servers/{id:guid}/files/upload-sessions/{sessionId}", async (Guid id, string sessionId, string path, HttpContext context) =>
+        {
+            if (SessionGuard(id, sessionId, context, out var lease) is { } rejected) return rejected;
+            using var _ = lease;
+            try
+            {
+                await lease!.Volume.CancelUploadSessionAsync(path, sessionId, context.RequestAborted);
+                return Results.NoContent();
+            }
+            catch (Exception error) when (error is IOException or ArgumentException) { return SessionFailure(error); }
         });
         // Key-level .ini access (Project Zomboid mod lists live in server.ini and exceed the 8 KiB text editor).
         app.MapGet("/v1/servers/{id:guid}/files/ini", async (Guid id, string path, string keys, HttpContext context) =>
