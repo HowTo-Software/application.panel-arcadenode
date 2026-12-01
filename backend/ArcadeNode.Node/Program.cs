@@ -373,6 +373,51 @@ internal static class NodeProgram
             });
         });
 
+        // Downloads one mod file from a CurseForge CDN address straight into the server's mods folder.
+        using var pullClient = new HttpClient(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false, UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(5)
+        }) { Timeout = Timeout.InfiniteTimeSpan };
+        using var pullSlots = new SemaphoreSlim(2, 2);
+        app.MapPost("/v1/servers/{id:guid}/files/pull", async (Guid id, PullRequest request, HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (!context.Request.IsHttps || !IsApproved(context.Connection.ClientCertificate))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!uploadsEnabled) return Results.StatusCode(StatusCodes.Status405MethodNotAllowed);
+            if (!ModDownloadPolicy.IsTrustedUrl(request.Url) || !ModDownloadPolicy.IsValidFileName(request.FileName) ||
+                request.Size is <= 0 or > ModDownloadPolicy.MaximumBytes ||
+                (request.Sha1 is not null && (request.Sha1.Length != 40 || !request.Sha1.All(char.IsAsciiHexDigit))))
+                return Results.BadRequest();
+            using var lease = volumes.Open(id);
+            if (lease is null) return Results.NotFound();
+            if (!pullSlots.Wait(0)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            timeout.CancelAfter(TimeSpan.FromSeconds(ModDownloadPolicy.TimeoutSeconds));
+            try
+            {
+                using var response = await pullClient.GetAsync(request.Url, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return Results.StatusCode(StatusCodes.Status502BadGateway);
+                if (!response.IsSuccessStatusCode) return Results.StatusCode(StatusCodes.Status502BadGateway);
+                // The size the panel read from CurseForge must be what the CDN announces.
+                if (response.Content.Headers.ContentLength != request.Size) return Results.StatusCode(StatusCodes.Status422UnprocessableEntity);
+                try { await lease.Volume.CreateDirectoryAsync(ModDownloadPolicy.Directory, timeout.Token); }
+                catch (IOException) { /* an existing folder is what we want; real failures surface on the write below */ }
+                await using var body = await response.Content.ReadAsStreamAsync(timeout.Token);
+                return await lease.Volume.PullNewAsync($"{ModDownloadPolicy.Directory}/{request.FileName}", body, request.Size, request.Sha1?.ToLowerInvariant(), timeout.Token)
+                    ? Results.StatusCode(StatusCodes.Status201Created) : Results.Conflict();
+            }
+            catch (InvalidDataException) { return Results.StatusCode(StatusCodes.Status422UnprocessableEntity); }
+            catch (ArgumentException) { return Results.BadRequest(); }
+            catch (Exception error) when (error is HttpRequestException or EndOfStreamException) { return Results.StatusCode(StatusCodes.Status502BadGateway); }
+            catch (IOException) { return Results.StatusCode(StatusCodes.Status422UnprocessableEntity); }
+            catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+            {
+                return Results.StatusCode(StatusCodes.Status504GatewayTimeout);
+            }
+            finally { pullSlots.Release(); }
+        });
         IResult ListDirectory(Guid id, string? path, string? cursor, string? filter, HttpContext context)
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -472,6 +517,7 @@ internal static class NodeProgram
     }
 
     private sealed record TextEdit(string? Content, string? Sha256);
+    private sealed record PullRequest(string? Url, string? FileName, long Size, string? Sha1);
     private sealed record IniEdit(string? Path, Dictionary<string, string>? Values, string? Sha256);
     private sealed record DirectoryInput(string? Path);
     private sealed record FileTransferInput(string? Source, string? Destination);

@@ -802,6 +802,7 @@ export const en: Record<string, string> = {
   "Nova senha": "New password",
   "Confirmar nova senha": "Confirm new password",
 
+<<<<<<< HEAD
   // API keys and node hardware
   "API": "API",
   "Auditoria": "Audit log",
@@ -868,4 +869,40 @@ export const en: Record<string, string> = {
   "A soma das reservas passa da capacidade real do nó.": "The reservations add up to more than the node really has.",
   "O que você pediu é maior do que o nó tem livre agora. O servidor pode não iniciar.": "What you asked for is more than the node has free right now. The server may not start.",
   "Gere chaves para integrar o painel a outros sistemas, com acesso limitado por recurso.": "Generate keys to connect the panel to other systems, with access limited per resource.",
+=======
+  // CurseForge mods
+  "As mods do CurseForge estão disponíveis só para servidores Minecraft.": "CurseForge mods are available for Minecraft servers only.",
+  "Este é um servidor Minecraft Bedrock. O instalador cobre apenas mods do Java.": "This is a Minecraft Bedrock server. The installer handles Java mods only.",
+  "O CurseForge ainda não foi configurado pelo administrador.": "CurseForge has not been configured by the administrator yet.",
+  "Não foi possível ler a versão do Minecraft deste servidor. Defina uma versão exata, como 1.20.1.": "The Minecraft version of this server could not be read. Set an exact version, such as 1.20.1.",
+  "Não foi possível ler o carregador de mods deste servidor. Defina o tipo como Forge, Fabric, Quilt ou NeoForge.": "The mod loader of this server could not be read. Set the type to Forge, Fabric, Quilt or NeoForge.",
+  "Este servidor usa plugins (Paper, Spigot ou similar), não mods. Mods do CurseForge exigem Forge, Fabric, Quilt ou NeoForge.": "This server runs plugins (Paper, Spigot or similar), not mods. CurseForge mods need Forge, Fabric, Quilt or NeoForge.",
+  "Este servidor é Vanilla. Mods do CurseForge exigem Forge, Fabric, Quilt ou NeoForge.": "This server is Vanilla. CurseForge mods need Forge, Fabric, Quilt or NeoForge.",
+  "{name} instalado. Reinicie o servidor para carregar o mod.": "{name} installed. Restart the server to load the mod.",
+  "Mods do Minecraft (CurseForge)": "Minecraft mods (CurseForge)",
+  "Minecraft {version} · {loader}. Só aparecem arquivos feitos para exatamente esta versão e este carregador.": "Minecraft {version} · {loader}. Only files built for exactly this version and loader are shown.",
+  "Buscar mods": "Search mods",
+  "Nome do mod (deixe vazio para ver os mais baixados)": "Mod name (leave empty to see the most downloaded)",
+  "Ordenar por": "Sort by",
+  "Mais baixados": "Most downloaded",
+  "Popularidade": "Popularity",
+  "Atualizados": "Recently updated",
+  "Não foi possível instalar o mod.": "Could not install the mod.",
+  "Não foi possível consultar o CurseForge.": "Could not query CurseForge.",
+  "{count} downloads": "{count} downloads",
+  "Fechar": "Close",
+  "Ver arquivos": "View files",
+  "Não foi possível carregar os arquivos.": "Could not load the files.",
+  "Nenhum arquivo compatível com este servidor.": "No files compatible with this server.",
+  "Instalado": "Installed",
+  "Instalando…": "Installing…",
+  "Instalar": "Install",
+  "{from}–{to} de {total}": "{from}–{to} of {total}",
+  "Mods instalados ({count})": "Installed mods ({count})",
+  "Para remover um mod, exclua o arquivo na aba Arquivos, na pasta mods, com o servidor parado.": "To remove a mod, delete its file in the Files tab, in the mods folder, with the server stopped.",
+  "Nenhum mod instalado.": "No mods installed.",
+  "Estável": "Stable",
+  "Beta": "Beta",
+  "Alfa": "Alpha",
+>>>>>>> 69d3d43 (Add Minecraft Java mods from CurseForge)
 }
