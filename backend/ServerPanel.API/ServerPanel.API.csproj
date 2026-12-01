@@ -11,6 +11,7 @@
     <Compile Include="../ArcadeNode.Node/GameBackupLimits.cs" Link="Services/GameBackupLimits.cs" />
     <Compile Include="../ArcadeNode.Node/GameDirectoryQuery.cs" Link="Services/GameDirectoryQuery.cs" />
     <Compile Include="../ArcadeNode.Node/GameFileTransfer.cs" Link="Services/GameFileTransfer.cs" />
+    <Compile Include="../ArcadeNode.Node/ModDownloadPolicy.cs" Link="Services/ModDownloadPolicy.cs" />
     <Compile Include="../ArcadeNode.Node/ProjectZomboidRestoreSettings.cs" Link="Services/ProjectZomboidRestoreSettings.cs" />
     <Compile Include="../ArcadeNode.Node/RestoredGameSettings.cs" Link="Services/RestoredGameSettings.cs" />
   </ItemGroup>

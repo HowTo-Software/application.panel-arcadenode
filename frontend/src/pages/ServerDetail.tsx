@@ -31,6 +31,7 @@ import { serverService } from '@/services/api'
 import { ServerSchedules } from '@/components/ServerSchedules'
 import { ServerAssistant } from '@/components/ServerAssistant'
 import { ServerMods } from '@/components/ServerMods'
+import { ServerMinecraftMods } from '@/components/ServerMinecraftMods'
 import { useAuthStore } from '@/stores/authStore'
 import { getErrorMessage } from '@/lib/errorHandler'
 import { useLiveConsole } from '@/lib/useLiveConsole'
@@ -178,7 +179,7 @@ export default function ServerDetail() {
     files: can('file.read') || can('file.read-content') || can('file.create') || can('file.update') || can('file.archive') || can('file.delete'),
     backups: can('backup.read') || can('backup.create'),
     schedules: can('schedule.read') || can('schedule.create'),
-    mods: !!server && /zomboid/i.test(server.dockerImage) && (isAdmin || user?.id === server.ownerId),
+    mods: !!server && /zomboid|minecraft/i.test(server.dockerImage) && (isAdmin || user?.id === server.ownerId),
     assistant: can('integration.ai'),
     settings: can('settings.rename'),
     members: can('user.read') || can('user.create') || can('user.update') || can('user.delete'),
@@ -641,7 +642,7 @@ export default function ServerDetail() {
             </Suspense>
           )}
           {tab === 'schedules' && <ServerSchedules key={server.id} serverId={server.id} permissions={permissions} />}
-          {tab === 'mods' && <ServerMods server={server} />}
+          {tab === 'mods' && (/minecraft/i.test(server.dockerImage) ? <ServerMinecraftMods server={server} /> : <ServerMods server={server} />)}
           {tab === 'assistant' && <ServerAssistant server={server} />}
           {tab === 'members' && <Suspense fallback={<p role="status">{t('Carregando membros…')}</p>}>
             <ServerMembers key={server.id} serverId={server.id} sharedPermissions={permissions} />

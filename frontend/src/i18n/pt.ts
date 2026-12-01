@@ -190,4 +190,21 @@ export const pt: Record<string, string> = {
   "The Steam collection is unavailable, private or deleted.": "A coleção da Steam está indisponível, é privada ou foi excluída.",
   "Steam did not return the collection items.": "A Steam não devolveu os itens da coleção.",
   "This collection contains more than 500 items and cannot be imported in one request.": "Esta coleção tem mais de 500 itens e não pode ser importada de uma vez.",
+
+  // CurseForge messages from the API
+  "The search is too long.": "A busca é longa demais.",
+  "Invalid mod.": "Mod inválido.",
+  "CurseForge is not configured by the administrator.": "O CurseForge não foi configurado pelo administrador.",
+  "CurseForge rejected the configured API key.": "O CurseForge recusou a chave de API configurada.",
+  "CurseForge did not find that mod.": "O CurseForge não encontrou esse mod.",
+  "CurseForge is rate limiting requests. Try again shortly.": "O CurseForge está limitando as requisições. Tente de novo em instantes.",
+  "CurseForge is temporarily unavailable.": "O CurseForge está temporariamente indisponível.",
+  "CurseForge returned an unexpectedly large response.": "O CurseForge devolveu uma resposta grande demais.",
+  "CurseForge took too long to answer.": "O CurseForge demorou demais para responder.",
+  "The selected file is not compatible with this server version and mod loader.": "O arquivo selecionado não é compatível com a versão e o carregador de mods deste servidor.",
+  "This file cannot be installed automatically.": "Este arquivo não pode ser instalado automaticamente.",
+  "This author does not provide a supported server download for this file.": "O autor não oferece um download compatível com servidores para este arquivo.",
+  "This mod file is already installed.": "Este arquivo de mod já está instalado.",
+  "The downloaded file did not match what CurseForge published. Nothing was installed.": "O arquivo baixado não bate com o que o CurseForge publicou. Nada foi instalado.",
+  "This node cannot download mods yet. Update the node service.": "Este node ainda não baixa mods. Atualize o serviço do node.",
 }

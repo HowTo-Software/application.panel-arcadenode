@@ -223,6 +223,12 @@ try
     builder.Services.AddSingleton<ServerPanel.API.Services.Assistant.AssistantSettingsStore>();
     builder.Services.AddSingleton<LocalGameAssistant>();
     builder.Services.AddMemoryCache();
+    builder.Services.AddSingleton<ServerPanel.API.Services.Mods.CurseForgeClient>();
+    builder.Services.AddHttpClient("CurseForge", client => client.BaseAddress = new Uri("https://api.curseforge.com"))
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(5)
+        });
     builder.Services.AddSingleton<ServerPanel.API.Services.Mods.SteamWorkshopClient>();
     builder.Services.AddHttpClient("SteamWorkshop", client => client.BaseAddress = new Uri("https://api.steampowered.com"))
         .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
