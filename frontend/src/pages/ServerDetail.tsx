@@ -29,6 +29,7 @@ import toast from 'react-hot-toast'
 import { AxiosError } from 'axios'
 import { serverService } from '@/services/api'
 import { ServerSchedules } from '@/components/ServerSchedules'
+import { ServerLogReport } from '@/components/ServerLogReport'
 import { ServerAssistant } from '@/components/ServerAssistant'
 import { ServerResourcesPanel } from '@/components/ServerResourcesPanel'
 import { ServerMods } from '@/components/ServerMods'
@@ -647,7 +648,12 @@ export default function ServerDetail() {
           )}
           {tab === 'schedules' && <ServerSchedules key={server.id} serverId={server.id} permissions={permissions} />}
           {tab === 'mods' && (/minecraft/i.test(server.dockerImage) ? <ServerMinecraftMods server={server} /> : <ServerMods server={server} />)}
-          {tab === 'assistant' && <ServerAssistant server={server} />}
+          {tab === 'assistant' && (
+            <div className="space-y-5">
+              {/zomboid/i.test(server.dockerImage) && (isAdmin || user?.id === server.ownerId) && <ServerLogReport server={server} />}
+              <ServerAssistant server={server} />
+            </div>
+          )}
           {tab === 'members' && <Suspense fallback={<p role="status">{t('Carregando membros…')}</p>}>
             <ServerMembers key={server.id} serverId={server.id} sharedPermissions={permissions} />
           </Suspense>}

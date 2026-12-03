@@ -215,4 +215,7 @@ export const pt: Record<string, string> = {
   "This node cannot download mods yet. Update the node service.": "Este node ainda não baixa mods. Atualize o serviço do node.",
   "Stop the server before changing its configuration.": "Pare o servidor antes de alterar a configuração.",
   "This server has no container to reconfigure.": "Este servidor não tem container para reconfigurar.",
+  "The log analysis is only available for Project Zomboid servers.": "A análise de logs só está disponível para servidores Project Zomboid.",
+  "No DebugLog was found for this server.": "Nenhum DebugLog foi encontrado para este servidor.",
+  "The log file could not be read.": "Não foi possível ler o arquivo de log.",
 }
