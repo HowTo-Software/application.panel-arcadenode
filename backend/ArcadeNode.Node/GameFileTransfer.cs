@@ -5,10 +5,21 @@ namespace ArcadeNode.Transfers;
 internal static class GameFileTransfer
 {
     public const int MaximumBytes = 512 * 1024 * 1024;
+    // Resumable chunked uploads (upload sessions) lift the single-request limit.
+    public const long MaximumSessionBytes = 10L * 1024 * 1024 * 1024;
+    public const int SessionChunkBytes = 16 * 1024 * 1024;
+    public const int SessionMaxParallelChunks = 8;
+    public const int ChunkTimeoutSeconds = 120;
+    public const int SessionFinishTimeoutSeconds = 900;
     public const int NodeUploadTimeoutSeconds = 300;
     public const int PanelUploadTimeoutSeconds = NodeUploadTimeoutSeconds + 5;
     public const int DownloadTimeoutSeconds = 600;
     private const int BufferBytes = 64 * 1024;
+
+    public static int ChunkCount(long size) => (int)((size + SessionChunkBytes - 1) / SessionChunkBytes);
+
+    public static long ChunkLength(long size, int index) =>
+        index == ChunkCount(size) - 1 ? size - (long)index * SessionChunkBytes : SessionChunkBytes;
 
     public static async Task CopyExactlyAsync(Stream source, Stream destination, long length, CancellationToken token)
     {

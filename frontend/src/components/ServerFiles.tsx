@@ -5,14 +5,14 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { hasServerPermission } from '@/lib/serverPermissions'
 import { serverService } from '@/services/api'
 import { downloadServerFile } from '@/services/downloads'
+import { isAbort, maximumUploadBytes, uploadServerFile, UploadUnsupportedError, type UploadResult, type UploadStats } from '@/lib/upload/chunkedUpload'
 
-import { useI18n, msg } from '@/i18n'
+import { getLocale, useI18n, msg } from '@/i18n'
 const isPreview = import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE === 'true'
 const editableFile = /\.(cfg|conf|ini|json|lua|properties|toml|txt|xml|ya?ml)$/i
 const archiveFile = /\.(?:tar\.gz|tgz|tar|zip)$/i
 const permissionMode = /^0?[0-7]{3}$/
 const maximumSelection = 40
-const maximumUploadBytes = 512 * 1024 * 1024
 const maximumTextBytes = 8192
 const filenameBytes = new TextEncoder()
 type EntryChange = { kind: 'directory' | 'move' | 'copy' | 'extract'; source: string; destination: string }
@@ -24,6 +24,21 @@ const entryActions = {
   move: { label: msg('Mover item'), notice: msg('Item movido.') },
   copy: { label: msg('Copiar arquivo'), notice: msg('Arquivo copiado.') },
   extract: { label: msg('Extrair arquivo'), notice: msg('Arquivos extraídos em') },
+}
+
+function formatBytes(bytes: number) {
+  const units = ['B', 'KiB', 'MiB', 'GiB']
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1 }
+  return `${value.toLocaleString(getLocale(), { maximumFractionDigits: unit === 0 ? 0 : 1 })} ${units[unit]}`
+}
+
+function formatDuration(seconds: number) {
+  const total = Math.max(1, Math.round(seconds))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  return hours > 0 ? `${hours} h ${minutes} min` : minutes > 0 ? `${minutes} min ${total % 60} s` : `${total} s`
 }
 
 function suggestCopyPath(directory: string, name: string) {
@@ -74,7 +89,7 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
   const [pageCursors, setPageCursors] = useState<(string | null)[]>([null])
   const cursor = pageCursors[pageCursors.length - 1]
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [uploadProgress, setUploadProgress] = useState(0)
+  const [uploadStats, setUploadStats] = useState<UploadStats | null>(null)
   const [entryChange, setEntryChange] = useState<EntryChange | null>(null)
   const [permissionDraft, setPermissionDraft] = useState<PermissionDraft | null>(null)
   const [changeNotice, setChangeNotice] = useState('')
@@ -93,6 +108,8 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
   const unsavedFiles = drafts.files.some((file) => file.text !== file.savedText)
   const uploadInput = useRef<HTMLInputElement>(null)
   const uploadAbort = useRef<AbortController | null>(null)
+  // Leaving the page keeps the partial upload on the node so it can be resumed; only "Cancelar" discards it.
+  const discardUpload = useRef(false)
   useEffect(() => () => uploadAbort.current?.abort(), [])
   useEffect(() => {
     if (!unsavedFiles) return
@@ -132,12 +149,16 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
     mutationFn: (relativePath: string) => downloadServerFile(serverId, relativePath),
   })
   const upload = useMutation({
-    mutationFn: ({ file, destination }: { file: File; destination: string }) => {
+    mutationFn: ({ file, destination }: { file: File; destination: string }): Promise<UploadResult> => {
       const controller = new AbortController()
       uploadAbort.current = controller
-      setUploadProgress(0)
-      return serverService.uploadFile(serverId, destination ? `${destination}/${file.name}` : file.name, file,
-        controller.signal, (percent) => { if (uploadAbort.current === controller) setUploadProgress(percent) })
+      discardUpload.current = false
+      setUploadStats(null)
+      return uploadServerFile(serverId, destination ? `${destination}/${file.name}` : file.name, file, {
+        signal: controller.signal,
+        discardOnAbort: () => discardUpload.current,
+        onProgress: (stats) => { if (uploadAbort.current === controller) setUploadStats(stats) },
+      })
     },
     onSuccess: () => {
       setSelectedFile(null)
@@ -267,13 +288,16 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
     (!extraction || (validGamePath(entryChange.source) && archiveFile.test(entryChange.source)))
   const saveStatus = saveEditor.error instanceof AxiosError ? saveEditor.error.response?.status : undefined
   const uploadStatus = upload.error instanceof AxiosError ? upload.error.response?.status : undefined
-  const uploadCanceled = upload.error instanceof AxiosError && upload.error.code === 'ERR_CANCELED'
-  const uploadError = uploadStatus === 409 ? t('Já existe um arquivo com esse nome.')
+  const uploadCanceled = isAbort(upload.error)
+  const uploadError = upload.error instanceof UploadUnsupportedError ? t('Este node só aceita arquivos acima de 512 MiB com o serviço de arquivos atualizado.')
+    : uploadStatus === 409 ? t('Já existe um arquivo com esse nome.')
     : uploadStatus === 405 ? t('O upload está desativado neste node.')
       : uploadStatus === 413 ? t('O arquivo excede o limite de envio para este servidor.')
-        : uploadStatus === 429 ? t('O node está recebendo outros arquivos. Tente novamente.')
-          : uploadStatus === 504 ? t('O envio excedeu o tempo limite.')
-            : t('Não foi possível enviar o arquivo.')
+        : uploadStatus === 404 ? t('A sessão de envio foi perdida no node. Envie o arquivo novamente para retomar.')
+          : uploadStatus === 422 ? t('O node recusou o arquivo por falha de integridade. Tente novamente.')
+            : uploadStatus === 429 ? t('O node está recebendo outros arquivos. Tente novamente.')
+              : uploadStatus === 504 ? t('O envio excedeu o tempo limite.')
+                : t('Não foi possível enviar o arquivo.')
   const status = download.error instanceof AxiosError ? download.error.response?.status : undefined
   const errorMessage = status === 404
     ? t('Arquivo indisponível. Confira o caminho.')
@@ -641,17 +665,34 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
                 <button className="button button-secondary" disabled={!selectedFile || selectedFile.size > maximumUploadBytes || filesChanging}>
                   {upload.isPending ? t('Enviando…') : t('Enviar arquivo')}
                 </button>
-                {upload.isPending && <button type="button" className="button button-secondary" onClick={() => uploadAbort.current?.abort()}>{t('Cancelar envio')}</button>}
+                {upload.isPending && <button type="button" className="button button-secondary" onClick={() => {
+                  discardUpload.current = true
+                  uploadAbort.current?.abort()
+                }}>
+                  {t('Cancelar envio')}
+                </button>}
               </div>
-              <p className="mt-1 text-sm text-gray-400">{t('Até 512 MiB por arquivo. Use um nome novo na pasta.')}</p>
-              {selectedFile && selectedFile.size > maximumUploadBytes && <p role="alert" className="text-sm text-red-400">{t('O arquivo excede 512 MiB.')}</p>}
-              {upload.isPending && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-300">
-                <progress className="w-48 max-w-full" aria-label={t('Progresso do envio')} value={uploadProgress} max={100} />
-                <span>{uploadProgress === 100 ? t('Aguardando confirmação do node…') : `${uploadProgress}%`}</span>
+              <p className="mt-1 text-sm text-gray-400">{t('Até 10 GiB por arquivo, em partes e com retomada. Use um nome novo na pasta.')}</p>
+              {selectedFile && selectedFile.size > maximumUploadBytes && <p role="alert" className="text-sm text-red-400">{t('O arquivo excede 10 GiB.')}</p>}
+              {upload.isPending && uploadStats && <div className="mt-2 text-sm text-gray-300">
+                <div className="flex flex-wrap items-center gap-2">
+                  <progress className="w-48 max-w-full" aria-label={t('Progresso do envio')} value={uploadStats.loaded} max={uploadStats.total || 1} />
+                  <span>{uploadStats.loaded >= uploadStats.total ? t('Aguardando confirmação do node…')
+                    : `${Math.floor(100 * uploadStats.loaded / Math.max(1, uploadStats.total))}%`}</span>
+                </div>
+                <p className="text-gray-400">
+                  {t('{loaded} de {total}', { loaded: formatBytes(uploadStats.loaded), total: formatBytes(uploadStats.total) })}
+                  {uploadStats.speed > 0 && ` · ${formatBytes(uploadStats.speed)}/s`}
+                  {uploadStats.etaSeconds !== null && uploadStats.loaded < uploadStats.total && ` · ${t('faltam {time}', { time: formatDuration(uploadStats.etaSeconds) })}`}
+                  {uploadStats.chunked && ` · ${uploadStats.connections === 1 ? t('{count} conexão', { count: uploadStats.connections }) : t('{count} conexões', { count: uploadStats.connections })}`}
+                </p>
+                {uploadStats.resumedBytes > 0 && <p className="text-gray-400">{t('Retomado: {bytes} já estavam no servidor.', { bytes: formatBytes(uploadStats.resumedBytes) })}</p>}
               </div>}
               {uploadCanceled && <p role="status" className="text-sm text-gray-300">{t('Envio cancelado.')}</p>}
               {upload.isError && !uploadCanceled && <p role="alert" className="text-sm text-red-400">{uploadError}</p>}
-              {upload.isSuccess && <p role="status" className="text-sm text-gray-300">{t('Arquivo enviado.')}</p>}
+              {upload.isSuccess && <p role="status" className="text-sm text-gray-300">
+                {t('Arquivo enviado.')}{upload.data?.sha256 && <> SHA-256: <code className="break-all">{upload.data.sha256}</code></>}
+              </p>}
             </form>
           )}
         </section>

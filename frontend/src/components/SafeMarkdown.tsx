@@ -1,6 +1,16 @@
 import { useState, type ReactNode } from 'react'
 import { useI18n } from '@/i18n'
 
+function toSafeHttpUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    return parsed.toString()
+  } catch {
+    return null
+  }
+}
+
 /**
  * Renders the small subset of Markdown a support answer needs: paragraphs, headings, bullet and numbered lists,
  * quotes, fenced code with a copy button, **bold**, *italic*, `code` and http(s) links. Everything becomes React
@@ -73,7 +83,11 @@ function renderInline(text: string): ReactNode[] {
     else if (match[3]) nodes.push(<em key={key++}>{token.slice(1, -1)}</em>)
     else {
       const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(token)
-      if (link) nodes.push(<a key={key++} href={link[2]} target="_blank" rel="noreferrer noopener" className="text-primary-300 underline">{link[1]}</a>)
+      if (link) {
+        const safeHref = toSafeHttpUrl(link[2])
+        if (safeHref) nodes.push(<a key={key++} href={safeHref} target="_blank" rel="noreferrer noopener" className="text-primary-300 underline">{link[1]}</a>)
+        else nodes.push(token)
+      }
     }
     last = start + token.length
   }

@@ -1407,6 +1407,31 @@ public static class Runner
                     fixture.SecondNode.Requests.Count(r => r.Path == nodePath) == 2 && !fixture.FirstNode.Requests.Any(r => r.Path == nodePath),
                     "The record was not removed exactly once by the enrolled node's acknowledgement");
             });
+            await Check("Upload sessions authorize before validating paths and sizes", async () =>
+            {
+                var route = $"/api/servers/{fixture.SecondServerId:D}/files/upload-sessions";
+                var complete = route + "/" + new string('a', 32) + "/complete";
+                var before = fixture.SecondNode.Requests.Count;
+                foreach (var (path, size) in new[] { ("../outside", 1L), ("world/map.bin", -1L), ("world/map.bin", ArcadeNode.Transfers.GameFileTransfer.MaximumSessionBytes + 1) })
+                {
+                    var query = $"?path={Uri.EscapeDataString(path)}&size={size}&modified=0";
+                    using var foreignComplete = await other.PostAsync(complete + query, null);
+                    using var invalidComplete = await owner.PostAsync(complete + query, null);
+                    Assert(foreignComplete.StatusCode == HttpStatusCode.Forbidden && invalidComplete.StatusCode == HttpStatusCode.BadRequest,
+                        "Upload completion did not authorize before rejecting invalid input");
+                    if (size <= ArcadeNode.Transfers.GameFileTransfer.MaximumSessionBytes)
+                    {
+                        var input = new { path, size, modified = 0 };
+                        using var foreignOpen = await other.PostAsJsonAsync(route, input);
+                        using var invalidOpen = await owner.PostAsJsonAsync(route, input);
+                        Assert(foreignOpen.StatusCode == HttpStatusCode.Forbidden && invalidOpen.StatusCode == HttpStatusCode.BadRequest,
+                            "Upload opening did not authorize before rejecting invalid input");
+                    }
+                }
+                using var foreignSession = await owner.PostAsync(complete + "?path=world%2Fmap.bin&size=1&modified=0", null);
+                Assert(foreignSession.StatusCode == HttpStatusCode.Forbidden && fixture.SecondNode.Requests.Count == before,
+                    "Invalid session ownership or input reached the node");
+            });
             await Check("Directory pagination forwards its scope only to the assigned file node", async () =>
             {
                 var route = $"/api/servers/{fixture.SecondServerId:D}/files";
