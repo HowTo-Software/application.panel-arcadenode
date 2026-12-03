@@ -78,6 +78,15 @@ export default function Nodes() {
     },
   })
 
+  const maintenanceMutation = useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => nodeService.update(id, { isMaintenanceMode: enabled }),
+    onSuccess: (_, { enabled }) => {
+      void queryClient.invalidateQueries({ queryKey: ['nodes'] })
+      toast.success(enabled ? t('Node em manutenção: novos servidores não serão criados nele.') : t('Node liberado para novos servidores.'))
+    },
+    onError: (error: unknown) => toast.error(getErrorMessage(error, t('Não foi possível alterar o modo de manutenção'))),
+  })
+
   const handleTestConnection = async (dockerEndpoint: string) => {
     setTestingConnection(true)
     setConnectionResult(null)
@@ -229,6 +238,20 @@ export default function Nodes() {
                   >
                     {node.isOnline ? t('Online') : t('Offline')}
                   </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-gray-400">{t('Manutenção')}</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={node.isMaintenanceMode}
+                    aria-label={t('Modo de manutenção de {name}', { name: node.name })}
+                    disabled={maintenanceMutation.isPending}
+                    onClick={() => maintenanceMutation.mutate({ id: node.id, enabled: !node.isMaintenanceMode })}
+                    className={clsx('rounded-full px-3 py-1 text-xs', node.isMaintenanceMode ? 'bg-amber-500/20 text-amber-300' : 'bg-panel-dark text-gray-300')}
+                  >
+                    {node.isMaintenanceMode ? t('Em manutenção') : t('Disponível')}
+                  </button>
                 </div>
                 <details className="rounded-lg border border-panel-border px-3 py-2" onToggle={(event) => {
                   const open = (event.currentTarget as HTMLDetailsElement).open

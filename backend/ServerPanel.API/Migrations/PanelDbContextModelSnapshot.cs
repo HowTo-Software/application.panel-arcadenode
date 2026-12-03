@@ -150,6 +150,9 @@ namespace ServerPanel.API.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("nvarchar(2048)");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("StatusCode")
                         .HasColumnType("int");
 
@@ -172,6 +175,8 @@ namespace ServerPanel.API.Migrations
                     b.HasIndex("Timestamp");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("ServerId", "Timestamp");
 
                     b.ToTable("AuditLogs");
                 });
@@ -733,6 +738,28 @@ namespace ServerPanel.API.Migrations
                         .IsUnique();
 
                     b.ToTable("Nodes");
+                });
+
+            modelBuilder.Entity("ServerPanel.API.Models.PanelSetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("UpdatedById")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("PanelSettings");
                 });
 
             modelBuilder.Entity("ServerPanel.API.Models.Schedule", b =>

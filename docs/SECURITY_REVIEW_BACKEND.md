@@ -21,12 +21,13 @@ Percorri todos os controllers e listei, para cada ação, quem pode chamá-la e 
 
 1. **Catálogo de jogos exposto.** Os endpoints de cartuchos e de templates de implantação respondiam a qualquer usuário autenticado, incluindo os comandos de instalação e inicialização de cada jogo. Só as telas de administração os usam, então agora são restritos a administradores no backend.
 2. **Não havia credencial de API.** Qualquer automação teria que usar uma sessão de usuário. Foi criado o sistema de chaves ([API_KEYS.md](API_KEYS.md)) com **acesso negado por padrão**: um controller ou ação só é alcançável por chave se declarar `[ApiKeyAccess]`. Chaves nunca gerenciam chaves nem a conta.
-3. **Rastreabilidade.** Requisições feitas com chave entram na auditoria com o identificador público da chave.
+3. **Rastreabilidade.** Requisições feitas com chave entram na auditoria com o identificador público da chave, inclusive leituras.
+4. **Limite de taxa por chave.** Cada chave bem formada tem seu próprio limite (300 requisições por minuto), além do limite por IP.
+5. **Login.** Conta inexistente, bloqueada ou inativa agora também paga uma verificação de senha, então o tempo de resposta não revela o estado da conta. Cinco senhas erradas do mesmo IP bloqueiam só aquele IP para aquela conta; o bloqueio da conta inteira só ocorre após 30 erros, para que um atacante isolado não tranque o dono.
 
 ### Riscos conhecidos que ficaram
 
-- O limite de taxa é por endereço IP, não por chave. Várias chaves atrás do mesmo NAT dividem o limite.
-- A auditoria registra só requisições que alteram dados. Leituras feitas por chave não são registradas.
+- Adivinhação de senha espalhada por muitos IPs só é contida pelo bloqueio global de 30 erros por conta.
 - Um administrador que cria uma chave pessoal de escrita dá a ela o poder dele sobre os servidores. Use uma chave de aplicação, com recursos limitados, para automações administrativas.
 - O token de sessão fica no `sessionStorage` do navegador, como antes (some ao fechar a aba, mas um XSS conseguiria lê-lo enquanto a aba estiver aberta). As chaves de API não ficam no navegador.
 - A resposta de servidor ainda inclui o identificador do container e o nome do node para quem tem acesso ao servidor.
@@ -52,12 +53,13 @@ I went through every controller and listed, for each action, who can call it and
 
 1. **Game catalog exposed.** The cartridge and deployment-template endpoints answered any signed-in user, including each game's install and startup commands. Only the administration screens use them, so they are now restricted to administrators in the backend.
 2. **No API credential existed.** Any automation would have had to use a user session. The key system was added ([API_KEYS.md](API_KEYS.md)) with **access denied by default**: a controller or action is reachable with a key only if it declares `[ApiKeyAccess]`. Keys can never manage keys or the account.
-3. **Traceability.** Requests made with a key enter the audit log with the key's public identifier.
+3. **Traceability.** Requests made with a key enter the audit log with the key's public identifier, reads included.
+4. **Per-key rate limit.** Each well-formed key has its own budget (300 requests per minute), on top of the per-IP limit.
+5. **Login.** An unknown, locked or inactive account now also pays one password check, so response time no longer reveals the account state. Five wrong passwords from one IP block only that IP for that account; the account-wide lockout happens only after 30 failures, so a lone attacker cannot lock the owner out.
 
 ### Known risks that remain
 
-- The rate limit is per IP address, not per key. Several keys behind one NAT share the limit.
-- The audit log records only requests that change data. Reads made with a key are not recorded.
+- Password guessing spread across many IP addresses is contained only by the global lockout of 30 failures per account.
 - An administrator who creates a write-enabled personal key gives it their own power over servers. Use an application key, with limited resources, for administrative automation.
 - The session token stays in the browser's `sessionStorage`, as before (it disappears when the tab closes, but an XSS flaw could read it while the tab is open). API keys are never kept in the browser.
 - The server response still includes the container identifier and node name for anyone with access to the server.

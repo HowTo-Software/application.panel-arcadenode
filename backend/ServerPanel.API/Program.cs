@@ -205,7 +205,12 @@ try
             PartitionedRateLimiter.Create<HttpContext, string>(context => RateLimitPartition.GetFixedWindowLimiter(ClientIp(context), _ =>
                 new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })),
             PartitionedRateLimiter.Create<HttpContext, string>(context => RateLimitPartition.GetConcurrencyLimiter(ClientIp(context), _ =>
-                new ConcurrencyLimiterOptions { PermitLimit = 10, QueueLimit = 0 })));
+                new ConcurrencyLimiterOptions { PermitLimit = 10, QueueLimit = 0 })),
+            // Each API key has its own budget, so one noisy integration cannot use up the address-wide limit of others.
+            PartitionedRateLimiter.Create<HttpContext, string>(context => ApiKeyDefaults.RateLimitKey(context) is { } keyId
+                ? RateLimitPartition.GetFixedWindowLimiter("key:" + keyId, _ =>
+                    new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })
+                : RateLimitPartition.GetNoLimiter("no-key")));
         options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(ClientIp(context), _ =>
             new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         options.AddPolicy("sensitive", context => RateLimitPartition.GetFixedWindowLimiter(ClientIp(context), _ =>
@@ -220,6 +225,10 @@ try
             new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     });
 
+    builder.Services.AddHttpContextAccessor();
+    builder.Services.AddSingleton<LoginThrottle>();
+    builder.Services.AddSingleton<PanelSettings>();
+    if (!builder.Environment.IsEnvironment("Testing")) builder.Services.AddHostedService<AuditRetentionWorker>();
     builder.Services.AddScoped<IAuthService, AuthService>();
     builder.Services.AddScoped<IServerService, ServerService>();
     builder.Services.AddScoped<INodeService, NodeService>();
@@ -232,6 +241,12 @@ try
     builder.Services.AddSingleton<ServerPanel.API.Services.Assistant.AssistantSettingsStore>();
     builder.Services.AddSingleton<LocalGameAssistant>();
     builder.Services.AddMemoryCache();
+    builder.Services.AddSingleton<ServerPanel.API.Services.Mods.CurseForgeClient>();
+    builder.Services.AddHttpClient("CurseForge", client => client.BaseAddress = new Uri("https://api.curseforge.com"))
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(5)
+        });
     builder.Services.AddSingleton<ServerPanel.API.Services.Mods.SteamWorkshopClient>();
     builder.Services.AddHttpClient("SteamWorkshop", client => client.BaseAddress = new Uri("https://api.steampowered.com"))
         .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler

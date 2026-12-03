@@ -1407,6 +1407,31 @@ public static class Runner
                     fixture.SecondNode.Requests.Count(r => r.Path == nodePath) == 2 && !fixture.FirstNode.Requests.Any(r => r.Path == nodePath),
                     "The record was not removed exactly once by the enrolled node's acknowledgement");
             });
+            await Check("Upload sessions authorize before validating paths and sizes", async () =>
+            {
+                var route = $"/api/servers/{fixture.SecondServerId:D}/files/upload-sessions";
+                var complete = route + "/" + new string('a', 32) + "/complete";
+                var before = fixture.SecondNode.Requests.Count;
+                foreach (var (path, size) in new[] { ("../outside", 1L), ("world/map.bin", -1L), ("world/map.bin", ArcadeNode.Transfers.GameFileTransfer.MaximumSessionBytes + 1) })
+                {
+                    var query = $"?path={Uri.EscapeDataString(path)}&size={size}&modified=0";
+                    using var foreignComplete = await other.PostAsync(complete + query, null);
+                    using var invalidComplete = await owner.PostAsync(complete + query, null);
+                    Assert(foreignComplete.StatusCode == HttpStatusCode.Forbidden && invalidComplete.StatusCode == HttpStatusCode.BadRequest,
+                        "Upload completion did not authorize before rejecting invalid input");
+                    if (size <= ArcadeNode.Transfers.GameFileTransfer.MaximumSessionBytes)
+                    {
+                        var input = new { path, size, modified = 0 };
+                        using var foreignOpen = await other.PostAsJsonAsync(route, input);
+                        using var invalidOpen = await owner.PostAsJsonAsync(route, input);
+                        Assert(foreignOpen.StatusCode == HttpStatusCode.Forbidden && invalidOpen.StatusCode == HttpStatusCode.BadRequest,
+                            "Upload opening did not authorize before rejecting invalid input");
+                    }
+                }
+                using var foreignSession = await owner.PostAsync(complete + "?path=world%2Fmap.bin&size=1&modified=0", null);
+                Assert(foreignSession.StatusCode == HttpStatusCode.Forbidden && fixture.SecondNode.Requests.Count == before,
+                    "Invalid session ownership or input reached the node");
+            });
             await Check("Directory pagination forwards its scope only to the assigned file node", async () =>
             {
                 var route = $"/api/servers/{fixture.SecondServerId:D}/files";
@@ -3044,6 +3069,87 @@ public static class Runner
                 Assert(fixture.DiagnosticLogs.Entries.Any(entry => entry.Code == "AN0502" && entry.Scope.Contains(trace) && entry.Text.Contains("DockerApiException")), "Specific Docker stage failure was not logged");
                 Assert(!fixture.DiagnosticLogs.Entries.Any(entry => entry.Text.Contains(secret) || entry.HasException), "Daemon exception details leaked to diagnostics");
                 Assert(!body.ToString().Contains(secret), "Daemon secret leaked to response");
+            });
+            await Check("One address cannot lock an account out for the owner's own address", () =>
+            {
+                using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+                var throttle = new ServerPanel.API.Security.LoginThrottle(cache);
+                var account = Guid.NewGuid();
+                for (var attempt = 0; attempt < ServerPanel.API.Security.LoginThrottle.MaxFailuresPerAddress; attempt++) throttle.RecordFailure(account, "203.0.113.9");
+                Assert(throttle.IsBlocked(account, "203.0.113.9"), "The guessing address was not blocked");
+                Assert(!throttle.IsBlocked(account, "198.51.100.7"), "Another address was blocked by someone else's failures");
+                Assert(!throttle.IsBlocked(Guid.NewGuid(), "203.0.113.9"), "The block leaked to another account");
+                throttle.Clear(account, "203.0.113.9");
+                Assert(!throttle.IsBlocked(account, "203.0.113.9"), "A successful login did not clear the block");
+                return Task.CompletedTask;
+            });
+            await Check("Zomboid log analysis blames the mod in the stack, counts duplicated errors once and spares the base game", () =>
+            {
+                string[] log =
+                [
+                    "[27-11-26 12:00:00.000] ERROR: General      f:10 st:1 at KahluaThread.flushErrorMessage      > -------------------------------------------------------------",
+                    "attempted index: selected of non-table: null.",
+                    "[27-11-26 12:00:00.001] ERROR: General      f:10 st:1 at KahluaThread.flushErrorMessage      > dumping Lua stack trace",
+                    "-----------------------------------------",
+                    "STACK TRACE",
+                    "-----------------------------------------",
+                    "	Lua((MOD:Example Mod)).draw(Example.lua:80)",
+                    "	Lua(Vanilla).prerender(ISScrollingListBox.lua:527).",
+                    "[27-11-26 12:00:00.002] ERROR: General      f:10 st:1> Lua((MOD:Example Mod)).draw> Exception thrown",
+                    "	java.lang.RuntimeException: attempted index: selected of non-table: null at KahluaThread.tableget(KahluaThread.java:1430).",
+                    "[27-11-26 12:00:01.000] ERROR: General      f:11 st:1 at KahluaThread.flushErrorMessage      > -------------------------------------------------------------",
+                    "attempted index: selected of non-table: null.",
+                    "[27-11-26 12:00:01.001] ERROR: General      f:11 st:1 at KahluaThread.flushErrorMessage      > dumping Lua stack trace",
+                    "STACK TRACE",
+                    "	Lua((MOD:Example Mod)).draw(Example.lua:80)",
+                    "[27-11-26 12:00:02.000] ERROR: General      f:12 st:1 at KahluaThread.flushErrorMessage      > -------------------------------------------------------------",
+                    "attempted index: x of non-table: null.",
+                    "[27-11-26 12:00:02.001] ERROR: General      f:12 st:1 at KahluaThread.flushErrorMessage      > dumping Lua stack trace",
+                    "STACK TRACE",
+                    "	Lua(Vanilla).render(ISPanel.lua:9)",
+                    "[27-11-26 12:00:03.000] WARN : Lua          f:0 at Lua((MOD:Other Mod)).setup     > require(\"Missing/Thing\") failed.",
+                ];
+                var report = ServerPanel.API.Services.Assistant.ZomboidLogAnalyzer.Analyze(log);
+                var example = report.Mods.Single(mod => mod.Mod == "Example Mod");
+                Assert(example.Occurrences == 2 && example.Issues.Count == 1 && example.Issues[0].Line == 80, "The mod error was not grouped and counted once per occurrence");
+                Assert(report.Vanilla?.Occurrences == 1 && report.Mods.All(mod => mod.Mod != "(vanilla)"), "A base game stack was blamed on a mod");
+                var other = report.Mods.Single(mod => mod.Mod == "Other Mod");
+                Assert(ServerPanel.API.Services.Assistant.ZomboidLogAnalyzer.Recommend(other) == "check_dependencies", "A missing require did not point to dependencies");
+                return Task.CompletedTask;
+            });
+            await Check("Server activity shows changes to the owner and administrators only, and hides addresses from the owner", async () =>
+            {
+                var rename = await owner.PutAsJsonAsync($"/api/servers/{fixture.ServerId}", new { name = "Activity probe", description = "x" });
+                Assert(rename.IsSuccessStatusCode, "The rename for the activity probe failed");
+                string body = "";
+                for (var attempt = 0; attempt < 20 && !body.Contains("Activity", StringComparison.Ordinal) && !body.Contains("\"method\":\"PUT\""); attempt++)
+                {
+                    using var read = await owner.GetAsync($"/api/servers/{fixture.ServerId}/activity");
+                    Assert(read.IsSuccessStatusCode, "The owner could not read the server activity");
+                    body = await read.Content.ReadAsStringAsync();
+                    if (!body.Contains("\"method\":\"PUT\"")) await Task.Delay(100);
+                }
+                Assert(body.Contains("\"method\":\"PUT\""), "The change was not listed in the server activity");
+                Assert(body.Contains("\"ipAddress\":null"), "The owner saw source addresses");
+                using var foreign = await other.GetAsync($"/api/servers/{fixture.ServerId}/activity");
+                Assert(foreign.StatusCode == HttpStatusCode.Forbidden, "A foreign account read the server activity");
+                using var adminRead = await admin.GetAsync($"/api/servers/{fixture.ServerId}/activity");
+                Assert(adminRead.IsSuccessStatusCode, "The administrator could not read the server activity");
+            });
+            await Check("Panel settings are validated, stored and limited to super administrators", async () =>
+            {
+                using var denied = await owner.GetAsync("/api/admin/settings");
+                Assert(denied.StatusCode == HttpStatusCode.Forbidden, "A normal user read the panel settings");
+                using var deniedWrite = await owner.PutAsJsonAsync("/api/admin/settings/audit.retentionDays", new { value = 30 });
+                Assert(deniedWrite.StatusCode == HttpStatusCode.Forbidden, "A normal user changed a panel setting");
+                using var tooLow = await admin.PutAsJsonAsync("/api/admin/settings/audit.retentionDays", new { value = 1 });
+                Assert(tooLow.StatusCode == HttpStatusCode.BadRequest, "A retention below the minimum was accepted");
+                using var unknown = await admin.PutAsJsonAsync("/api/admin/settings/made.up", new { value = 5 });
+                Assert(unknown.StatusCode == HttpStatusCode.NotFound, "An undeclared setting was accepted");
+                using var saved = await admin.PutAsJsonAsync("/api/admin/settings/audit.retentionDays", new { value = 45 });
+                Assert(saved.StatusCode == HttpStatusCode.NoContent, "A valid setting was refused");
+                var listing = await admin.GetStringAsync("/api/admin/settings");
+                Assert(listing.Contains("\"value\":45") && listing.Contains("\"default\":180"), "The stored setting was not listed");
             });
             await Check("Changing a password revokes the old JWT immediately", async () =>
             {

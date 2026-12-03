@@ -116,6 +116,8 @@ public class NodeService : INodeService
         node.TotalDisk = disk;
         node.MemoryOverallocate = memoryOver;
         node.DiskOverallocate = diskOver;
+        // Maintenance drains the node: no new servers or imports are placed on it, running servers are untouched.
+        if (request.IsMaintenanceMode.HasValue) node.IsMaintenanceMode = request.IsMaintenanceMode.Value;
 
         await DiagnosticLog.RunAsync(_logger, DiagnosticPoints.DatabaseWrite, () => _context.SaveChangesAsync());
         return MapToDto(node, row.Reserved, row.ServerCount);

@@ -194,6 +194,10 @@ export default function Layout() {
             <NavLink to="/admin/api">
               <KeyIcon />{t('API')}</NavLink>
           )}
+          {user?.role === 'SuperAdmin' && (
+            <NavLink to="/admin/settings">
+              <Cog6ToothIcon />{t('Configurações do painel')}</NavLink>
+          )}
         </nav>
       )}
       <main

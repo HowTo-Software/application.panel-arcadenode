@@ -14,7 +14,12 @@ internal static class GameArchiveExtraction
     private const int BufferSize = 64 * 1024;
     private static readonly uint[] ZipCrcTable = BuildZipCrcTable();
 
-    internal static bool IsStagingName(string name) => name.Length == StagingPrefix.Length + 32 &&
+    internal const string UploadSessionPrefix = ".arcadenode-upload-";
+
+    internal static bool IsStagingName(string name) =>
+        name.StartsWith(UploadSessionPrefix, StringComparison.Ordinal) || IsUnpackStagingName(name);
+
+    private static bool IsUnpackStagingName(string name) => name.Length == StagingPrefix.Length + 32 &&
         name.StartsWith(StagingPrefix, StringComparison.Ordinal) &&
         name.AsSpan(StagingPrefix.Length).IndexOfAnyExcept("0123456789abcdef") < 0;
 

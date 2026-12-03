@@ -40,6 +40,7 @@ export interface Server {
   cpuLimit: number
   diskLimit: number
   port: number
+  additionalPorts?: number[]
   ipAddress: string
   status: ServerStatus
   isSuspended: boolean

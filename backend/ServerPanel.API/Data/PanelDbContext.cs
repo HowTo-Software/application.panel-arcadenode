@@ -24,6 +24,7 @@ public class PanelDbContext : DbContext
     public DbSet<ScheduleTask> ScheduleTasks { get; set; }
     public DbSet<InviteCode> InviteCodes { get; set; }
     public DbSet<AuditLog> AuditLogs { get; set; }
+    public DbSet<PanelSetting> PanelSettings { get; set; }
     public DbSet<AuthSession> AuthSessions { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -185,6 +186,7 @@ public class PanelDbContext : DbContext
         {
             entity.HasIndex(e => e.Timestamp);
             entity.HasIndex(e => e.UserId);
+            entity.HasIndex(e => new { e.ServerId, e.Timestamp });
         });
 
         // NOTE: Admin user is seeded in Program.cs at runtime to ensure 

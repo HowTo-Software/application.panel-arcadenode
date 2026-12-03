@@ -204,6 +204,156 @@ public sealed class NodeFileClient(IConfiguration configuration) : IDisposable
         }
     }
 
+    public sealed record UploadCapabilities(long MaxFileBytes, int ChunkBytes, int MaxParallelChunks);
+    private readonly ConcurrentDictionary<Guid, (DateTime Until, UploadCapabilities? Value)> _uploadCapabilities = new();
+
+    /// <summary>Reads what the node supports. An unreachable or older node is "unsupported" for a short time, never an error.</summary>
+    public async Task<UploadCapabilities?> GetUploadCapabilitiesAsync(Guid nodeId, CancellationToken cancellationToken)
+    {
+        if (_uploadCapabilities.TryGetValue(nodeId, out var cached) && cached.Until > DateTime.UtcNow) return cached.Value;
+        UploadCapabilities? value = null;
+        var connection = GetConnection(nodeId);
+        if (connection is not null)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            try
+            {
+                using var response = await connection.Client.GetAsync(new Uri(connection.Origin, "/v1/capabilities"),
+                    HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                if (response.IsSuccessStatusCode && response.Content.Headers.ContentLength is > 0 and <= 4096)
+                {
+                    using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token),
+                        cancellationToken: timeout.Token);
+                    var root = document.RootElement;
+                    // The chunk size is a protocol constant shared by both sides; anything else is treated as unsupported.
+                    if (root.TryGetProperty("uploadSessions", out var enabled) && enabled.ValueKind == JsonValueKind.True &&
+                        root.TryGetProperty("chunkBytes", out var chunk) && chunk.TryGetInt32(out var chunkBytes) &&
+                        chunkBytes == GameFileTransfer.SessionChunkBytes &&
+                        root.TryGetProperty("maxFileBytes", out var max) && max.TryGetInt64(out var maxBytes) && maxBytes > 0 &&
+                        root.TryGetProperty("maxParallelChunks", out var parallel) && parallel.TryGetInt32(out var parallelChunks) &&
+                        parallelChunks > 0)
+                    {
+                        value = new UploadCapabilities(Math.Min(maxBytes, GameFileTransfer.MaximumSessionBytes), chunkBytes,
+                            Math.Min(parallelChunks, GameFileTransfer.SessionMaxParallelChunks));
+                    }
+                }
+            }
+            catch (Exception error) when (error is HttpRequestException or JsonException or OperationCanceledException or IOException)
+            {
+                if (cancellationToken.IsCancellationRequested) throw;
+            }
+        }
+        _uploadCapabilities[nodeId] = (DateTime.UtcNow + (value is null ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(5)), value);
+        return value;
+    }
+
+    private static Uri SessionUri(Connection connection, Guid serverId, string sessionId, string suffix, params (string Key, string Value)[] query)
+    {
+        var route = QueryHelpers.AddQueryString($"/v1/servers/{serverId:D}/files/upload-sessions/{sessionId}{suffix}",
+            query.Select(item => new KeyValuePair<string, string?>(item.Key, item.Value)));
+        return new Uri(connection.Origin, route);
+    }
+
+    private static HttpStatusCode SessionStatus(HttpStatusCode status) => status switch
+    {
+        HttpStatusCode.Created or HttpStatusCode.OK or HttpStatusCode.NoContent or HttpStatusCode.BadRequest or HttpStatusCode.Conflict or
+        HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotFound or HttpStatusCode.UnprocessableEntity or HttpStatusCode.TooManyRequests or
+        HttpStatusCode.RequestEntityTooLarge or HttpStatusCode.GatewayTimeout => status,
+        _ => HttpStatusCode.BadGateway
+    };
+
+    public async Task<(HttpStatusCode Status, int[]? Completed)> OpenUploadSessionAsync(Guid nodeId, Guid serverId, string sessionId,
+        string path, long size, CancellationToken cancellationToken)
+    {
+        var connection = GetConnection(nodeId);
+        if (connection is null) return (HttpStatusCode.ServiceUnavailable, null);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(35));
+        using var request = new HttpRequestMessage(HttpMethod.Post, SessionUri(connection, serverId, sessionId, "",
+            ("path", path), ("size", size.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        try
+        {
+            using var response = await connection.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (response.StatusCode != HttpStatusCode.OK) return (SessionStatus(response.StatusCode), null);
+            if (response.Content.Headers.ContentLength is not (> 0 and <= 65536)) return (HttpStatusCode.BadGateway, null);
+            using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token),
+                cancellationToken: timeout.Token);
+            if (!document.RootElement.TryGetProperty("completed", out var completed) || completed.ValueKind != JsonValueKind.Array)
+                return (HttpStatusCode.BadGateway, null);
+            var chunks = GameFileTransfer.ChunkCount(size);
+            var indexes = new List<int>();
+            foreach (var item in completed.EnumerateArray())
+            {
+                if (!item.TryGetInt32(out var index) || index < 0 || index >= chunks) return (HttpStatusCode.BadGateway, null);
+                indexes.Add(index);
+            }
+            return (HttpStatusCode.OK, indexes.Distinct().Order().ToArray());
+        }
+        catch (JsonException) { return (HttpStatusCode.BadGateway, null); }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return (HttpStatusCode.GatewayTimeout, null); }
+    }
+
+    public async Task<HttpStatusCode> UploadChunkAsync(Guid nodeId, Guid serverId, string sessionId, string path, long size, int index,
+        string sha256, Stream source, long length, CancellationToken cancellationToken)
+    {
+        var connection = GetConnection(nodeId);
+        if (connection is null) return HttpStatusCode.ServiceUnavailable;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(GameFileTransfer.ChunkTimeoutSeconds + 5));
+        using var content = new UploadContent(source, length, timeout.Token);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        using var request = new HttpRequestMessage(HttpMethod.Put, SessionUri(connection, serverId, sessionId,
+            $"/chunks/{index}", ("path", path), ("size", size.ToString(System.Globalization.CultureInfo.InvariantCulture))))
+        { Content = content };
+        request.Headers.Add("X-Chunk-Sha256", sha256);
+        try
+        {
+            using var response = await connection.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            return SessionStatus(response.StatusCode);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return HttpStatusCode.GatewayTimeout; }
+    }
+
+    public async Task<(HttpStatusCode Status, string? Sha256)> CompleteUploadSessionAsync(Guid nodeId, Guid serverId, string sessionId,
+        string path, long size, CancellationToken cancellationToken)
+    {
+        var connection = GetConnection(nodeId);
+        if (connection is null) return (HttpStatusCode.ServiceUnavailable, null);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(GameFileTransfer.SessionFinishTimeoutSeconds + 5));
+        using var request = new HttpRequestMessage(HttpMethod.Post, SessionUri(connection, serverId, sessionId, "/complete",
+            ("path", path), ("size", size.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        try
+        {
+            using var response = await connection.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (response.StatusCode != HttpStatusCode.Created) return (SessionStatus(response.StatusCode), null);
+            if (response.Content.Headers.ContentLength is not (> 0 and <= 4096)) return (HttpStatusCode.BadGateway, null);
+            using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token),
+                cancellationToken: timeout.Token);
+            return document.RootElement.TryGetProperty("sha256", out var value) && value.GetString() is { Length: 64 } hash &&
+                hash.All(char.IsAsciiHexDigit) ? (HttpStatusCode.Created, hash.ToLowerInvariant()) : (HttpStatusCode.BadGateway, null);
+        }
+        catch (JsonException) { return (HttpStatusCode.BadGateway, null); }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return (HttpStatusCode.GatewayTimeout, null); }
+    }
+
+    public async Task<HttpStatusCode> CancelUploadSessionAsync(Guid nodeId, Guid serverId, string sessionId, string path,
+        CancellationToken cancellationToken)
+    {
+        var connection = GetConnection(nodeId);
+        if (connection is null) return HttpStatusCode.ServiceUnavailable;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var request = new HttpRequestMessage(HttpMethod.Delete, SessionUri(connection, serverId, sessionId, "", ("path", path)));
+        try
+        {
+            using var response = await connection.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            return SessionStatus(response.StatusCode);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return HttpStatusCode.GatewayTimeout; }
+    }
+
     /// <summary>Reads named <c>Key=Value</c> lines from a game .ini file. The checksum guards a later write.</summary>
     public async Task<(HttpStatusCode Status, Dictionary<string, string?>? Values, string? Sha256)> ReadIniAsync(Guid nodeId, Guid serverId,
         string path, string[] keys, CancellationToken cancellationToken)
@@ -303,6 +453,29 @@ public sealed class NodeFileClient(IConfiguration configuration) : IDisposable
             if (cancellationToken.IsCancellationRequested) throw;
             return null;
         }
+    }
+
+    /// <summary>Asks the node to download one mod file from a CurseForge CDN address into the server's mods folder.</summary>
+    public async Task<HttpStatusCode> PullAsync(Guid nodeId, Guid serverId, string url, string fileName, long size, string? sha1,
+        CancellationToken cancellationToken)
+    {
+        var connection = GetConnection(nodeId);
+        if (connection is null) return HttpStatusCode.ServiceUnavailable;
+        var target = new Uri(connection.Origin, $"/v1/servers/{serverId:D}/files/pull");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(ModDownloadPolicy.TimeoutSeconds + 10));
+        using var request = new HttpRequestMessage(HttpMethod.Post, target) { Content = JsonContent.Create(new { url, fileName, size, sha1 }) };
+        try
+        {
+            using var response = await connection.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            return response.StatusCode switch
+            {
+                HttpStatusCode.Created or HttpStatusCode.Conflict or HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotFound or
+                HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.TooManyRequests or HttpStatusCode.GatewayTimeout => response.StatusCode,
+                _ => HttpStatusCode.BadGateway
+            };
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return HttpStatusCode.GatewayTimeout; }
     }
 
     public async Task<HttpStatusCode> EditTextAsync(Guid nodeId, Guid serverId, string path, string content, string sha256, CancellationToken token)
