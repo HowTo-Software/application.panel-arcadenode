@@ -802,7 +802,6 @@ export const en: Record<string, string> = {
   "Nova senha": "New password",
   "Confirmar nova senha": "Confirm new password",
 
-<<<<<<< HEAD
   // API keys and node hardware
   "API": "API",
   "Auditoria": "Audit log",
@@ -869,7 +868,6 @@ export const en: Record<string, string> = {
   "A soma das reservas passa da capacidade real do nó.": "The reservations add up to more than the node really has.",
   "O que você pediu é maior do que o nó tem livre agora. O servidor pode não iniciar.": "What you asked for is more than the node has free right now. The server may not start.",
   "Gere chaves para integrar o painel a outros sistemas, com acesso limitado por recurso.": "Generate keys to connect the panel to other systems, with access limited per resource.",
-=======
   // CurseForge mods
   "As mods do CurseForge estão disponíveis só para servidores Minecraft.": "CurseForge mods are available for Minecraft servers only.",
   "Este é um servidor Minecraft Bedrock. O instalador cobre apenas mods do Java.": "This is a Minecraft Bedrock server. The installer handles Java mods only.",
@@ -904,5 +902,4 @@ export const en: Record<string, string> = {
   "Estável": "Stable",
   "Beta": "Beta",
   "Alfa": "Alpha",
->>>>>>> 69d3d43 (Add Minecraft Java mods from CurseForge)
 }

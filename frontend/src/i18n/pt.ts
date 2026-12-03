@@ -190,14 +190,12 @@ export const pt: Record<string, string> = {
   "The Steam collection is unavailable, private or deleted.": "A coleção da Steam está indisponível, é privada ou foi excluída.",
   "Steam did not return the collection items.": "A Steam não devolveu os itens da coleção.",
   "This collection contains more than 500 items and cannot be imported in one request.": "Esta coleção tem mais de 500 itens e não pode ser importada de uma vez.",
-<<<<<<< HEAD
   "Invalid key name.": "Nome de chave inválido.",
   "Use valid IP addresses or CIDR ranges (up to 20).": "Use endereços IP ou faixas CIDR válidos (até 20).",
   "You have reached the limit of 25 API keys.": "Você atingiu o limite de 25 chaves de API.",
   "Choose at least one valid resource with the level read or write.": "Escolha ao menos um recurso válido com o nível leitura ou escrita.",
   "The limit of 100 application keys was reached.": "O limite de 100 chaves de aplicação foi atingido.",
   "This API key is not allowed to do that.": "Esta chave de API não tem permissão para isso.",
-=======
 
   // CurseForge messages from the API
   "The search is too long.": "A busca é longa demais.",
@@ -215,5 +213,4 @@ export const pt: Record<string, string> = {
   "This mod file is already installed.": "Este arquivo de mod já está instalado.",
   "The downloaded file did not match what CurseForge published. Nothing was installed.": "O arquivo baixado não bate com o que o CurseForge publicou. Nada foi instalado.",
   "This node cannot download mods yet. Update the node service.": "Este node ainda não baixa mods. Atualize o serviço do node.",
->>>>>>> 69d3d43 (Add Minecraft Java mods from CurseForge)
 }
