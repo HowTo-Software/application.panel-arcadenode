@@ -253,7 +253,7 @@ export const nodeService = {
     return data
   },
 
-  update: async (id: string, request: Partial<CreateNodeRequest>): Promise<Node> => {
+  update: async (id: string, request: Partial<CreateNodeRequest> & { isMaintenanceMode?: boolean }): Promise<Node> => {
     const { data } = await api.put<Node>(`/nodes/${id}`, request)
     return data
   },

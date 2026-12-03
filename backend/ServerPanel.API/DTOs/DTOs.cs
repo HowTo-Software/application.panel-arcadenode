@@ -149,7 +149,8 @@ public record UpdateNodeRequest(
     int? TotalMemory,
     int? TotalDisk,
     int? MemoryOverallocate,
-    int? DiskOverallocate
+    int? DiskOverallocate,
+    bool? IsMaintenanceMode = null
 );
 
 /// <summary>

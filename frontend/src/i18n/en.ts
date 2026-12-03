@@ -956,4 +956,10 @@ export const en: Record<string, string> = {
   "Nenhuma atividade registrada.": "No activity recorded.",
   "Recusado ({status})": "Refused ({status})",
   "Atividade": "Activity",
+  "Node em manutenção: novos servidores não serão criados nele.": "Node in maintenance: new servers will not be created on it.",
+  "Node liberado para novos servidores.": "Node open to new servers.",
+  "Não foi possível alterar o modo de manutenção": "Could not change maintenance mode",
+  "Manutenção": "Maintenance",
+  "Modo de manutenção de {name}": "Maintenance mode of {name}",
+  "Em manutenção": "In maintenance",
 }
