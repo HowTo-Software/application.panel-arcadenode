@@ -3070,6 +3070,19 @@ public static class Runner
                 Assert(!fixture.DiagnosticLogs.Entries.Any(entry => entry.Text.Contains(secret) || entry.HasException), "Daemon exception details leaked to diagnostics");
                 Assert(!body.ToString().Contains(secret), "Daemon secret leaked to response");
             });
+            await Check("One address cannot lock an account out for the owner's own address", () =>
+            {
+                using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+                var throttle = new ServerPanel.API.Security.LoginThrottle(cache);
+                var account = Guid.NewGuid();
+                for (var attempt = 0; attempt < ServerPanel.API.Security.LoginThrottle.MaxFailuresPerAddress; attempt++) throttle.RecordFailure(account, "203.0.113.9");
+                Assert(throttle.IsBlocked(account, "203.0.113.9"), "The guessing address was not blocked");
+                Assert(!throttle.IsBlocked(account, "198.51.100.7"), "Another address was blocked by someone else's failures");
+                Assert(!throttle.IsBlocked(Guid.NewGuid(), "203.0.113.9"), "The block leaked to another account");
+                throttle.Clear(account, "203.0.113.9");
+                Assert(!throttle.IsBlocked(account, "203.0.113.9"), "A successful login did not clear the block");
+                return Task.CompletedTask;
+            });
             await Check("Changing a password revokes the old JWT immediately", async () =>
             {
                 var response = await owner.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = Password, newPassword = "NewSynthetic456!" });

@@ -220,6 +220,8 @@ try
             new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     });
 
+    builder.Services.AddHttpContextAccessor();
+    builder.Services.AddSingleton<LoginThrottle>();
     builder.Services.AddScoped<IAuthService, AuthService>();
     builder.Services.AddScoped<IServerService, ServerService>();
     builder.Services.AddScoped<INodeService, NodeService>();

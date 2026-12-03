@@ -15,17 +15,25 @@ namespace ServerPanel.API.Services;
 
 public class AuthService : IAuthService
 {
-    private const int MaxFailedLoginAttempts = 5;
+    // Account-wide ceiling. Single addresses are limited much earlier by LoginThrottle, so this only stops guessing
+    // spread over many addresses, and a lone attacker cannot use it to lock the owner out.
+    private const int MaxFailedLoginAttempts = 30;
+    // Verifying against this hash makes unknown, locked and inactive accounts cost as much time as a real wrong password.
+    private static readonly Lazy<string> DecoyHash = new(() => BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString("N")));
     private static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
 
     private readonly PanelDbContext _context;
     private readonly IConfiguration _configuration;
     private readonly ILogger<AuthService> _logger;
     private readonly IDataProtector _totpProtector;
+    private readonly LoginThrottle? _throttle;
+    private readonly IHttpContextAccessor? _http;
 
     public AuthService(PanelDbContext context, IConfiguration configuration, ILogger<AuthService> logger,
-        IDataProtectionProvider dataProtection)
+        IDataProtectionProvider dataProtection, LoginThrottle? throttle = null, IHttpContextAccessor? http = null)
     {
+        _throttle = throttle;
+        _http = http;
         _context = context;
         _configuration = configuration;
         _logger = logger;
@@ -38,23 +46,27 @@ public class AuthService : IAuthService
         var user = await _context.Users
             .FirstOrDefaultAsync(u => u.Username == request.Username || u.Email == request.Username);
 
+        var address = _http?.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         if (user == null)
         {
+            PasswordVerifier.Verify(request.Password, DecoyHash.Value);
             return null;
         }
 
-        // Reject while the account is inside an active lockout window.
-        if (user.LockoutEnd.HasValue && user.LockoutEnd.Value > DateTime.UtcNow)
+        // Rejected attempts still pay for one password check, so the response time does not reveal the account state.
+        var blocked = (user.LockoutEnd.HasValue && user.LockoutEnd.Value > DateTime.UtcNow) ||
+            !user.IsActive || _throttle?.IsBlocked(user.Id, address) == true;
+        if (blocked)
         {
-            _logger.LogWarning("Login attempt for locked-out user {UserId} (until {LockoutEnd})",
-                user.Id, user.LockoutEnd.Value);
+            PasswordVerifier.Verify(request.Password, DecoyHash.Value);
+            if (user.IsActive)
+                _logger.LogWarning("Login attempt blocked for user {UserId}", user.Id);
             return null;
         }
-
-        if (!user.IsActive) return null;
 
         if (!PasswordVerifier.Verify(request.Password, user.PasswordHash))
         {
+            _throttle?.RecordFailure(user.Id, address);
             await RecordFailedLoginAsync(user.Id);
             return null;
         }
@@ -64,6 +76,7 @@ public class AuthService : IAuthService
             var step = VerifyTotp(user, protectedSecret, request.TotpCode);
             if (step is null)
             {
+                _throttle?.RecordFailure(user.Id, address);
                 await RecordFailedLoginAsync(user.Id);
                 return null;
             }
@@ -77,6 +90,7 @@ public class AuthService : IAuthService
             if (consumed != 1) return null;
         }
 
+        _throttle?.Clear(user.Id, address);
         // A successful login clears any prior failure / lockout state.
         if (user.FailedLoginAttempts != 0 || user.LockoutEnd != null)
         {
