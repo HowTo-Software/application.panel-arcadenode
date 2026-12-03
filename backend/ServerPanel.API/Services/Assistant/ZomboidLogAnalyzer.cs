@@ -209,6 +209,20 @@ public static partial class ZomboidLogAnalyzer
         public ZomboidIssue Build() => new(Mod, kind, message, file, line, function, Count, First, Last, stack);
     }
 
+    public const string RecommendCheckDependencies = "check_dependencies";
+    public const string RecommendUpdateOrRemove = "update_or_remove";
+    public const string RecommendInvestigate = "investigate";
+
+    /// <summary>
+    /// A first, rule-based suggestion. Only missing files (<c>require</c> failures) point to a missing dependency; a mod
+    /// that throws many Lua errors is flagged to be updated or removed. The panel never changes mods by itself.
+    /// </summary>
+    public static string Recommend(ZomboidModReport mod)
+    {
+        if (mod.Issues.All(issue => issue.Kind == ZomboidIssueKind.RequireFailed)) return RecommendCheckDependencies;
+        return mod.Occurrences >= 100 ? RecommendUpdateOrRemove : RecommendInvestigate;
+    }
+
     /// <summary>Compact text for the model. The numbers are exact; the model must not invent any.</summary>
     public static string ToPrompt(ZomboidLogReport report, int maxMods = 8, int maxIssues = 3)
     {

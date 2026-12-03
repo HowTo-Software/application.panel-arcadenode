@@ -3083,6 +3083,40 @@ public static class Runner
                 Assert(!throttle.IsBlocked(account, "203.0.113.9"), "A successful login did not clear the block");
                 return Task.CompletedTask;
             });
+            await Check("Zomboid log analysis blames the mod in the stack, counts duplicated errors once and spares the base game", () =>
+            {
+                string[] log =
+                [
+                    "[27-11-26 12:00:00.000] ERROR: General      f:10 st:1 at KahluaThread.flushErrorMessage      > -------------------------------------------------------------",
+                    "attempted index: selected of non-table: null.",
+                    "[27-11-26 12:00:00.001] ERROR: General      f:10 st:1 at KahluaThread.flushErrorMessage      > dumping Lua stack trace",
+                    "-----------------------------------------",
+                    "STACK TRACE",
+                    "-----------------------------------------",
+                    "	Lua((MOD:Example Mod)).draw(Example.lua:80)",
+                    "	Lua(Vanilla).prerender(ISScrollingListBox.lua:527).",
+                    "[27-11-26 12:00:00.002] ERROR: General      f:10 st:1> Lua((MOD:Example Mod)).draw> Exception thrown",
+                    "	java.lang.RuntimeException: attempted index: selected of non-table: null at KahluaThread.tableget(KahluaThread.java:1430).",
+                    "[27-11-26 12:00:01.000] ERROR: General      f:11 st:1 at KahluaThread.flushErrorMessage      > -------------------------------------------------------------",
+                    "attempted index: selected of non-table: null.",
+                    "[27-11-26 12:00:01.001] ERROR: General      f:11 st:1 at KahluaThread.flushErrorMessage      > dumping Lua stack trace",
+                    "STACK TRACE",
+                    "	Lua((MOD:Example Mod)).draw(Example.lua:80)",
+                    "[27-11-26 12:00:02.000] ERROR: General      f:12 st:1 at KahluaThread.flushErrorMessage      > -------------------------------------------------------------",
+                    "attempted index: x of non-table: null.",
+                    "[27-11-26 12:00:02.001] ERROR: General      f:12 st:1 at KahluaThread.flushErrorMessage      > dumping Lua stack trace",
+                    "STACK TRACE",
+                    "	Lua(Vanilla).render(ISPanel.lua:9)",
+                    "[27-11-26 12:00:03.000] WARN : Lua          f:0 at Lua((MOD:Other Mod)).setup     > require(\"Missing/Thing\") failed.",
+                ];
+                var report = ServerPanel.API.Services.Assistant.ZomboidLogAnalyzer.Analyze(log);
+                var example = report.Mods.Single(mod => mod.Mod == "Example Mod");
+                Assert(example.Occurrences == 2 && example.Issues.Count == 1 && example.Issues[0].Line == 80, "The mod error was not grouped and counted once per occurrence");
+                Assert(report.Vanilla?.Occurrences == 1 && report.Mods.All(mod => mod.Mod != "(vanilla)"), "A base game stack was blamed on a mod");
+                var other = report.Mods.Single(mod => mod.Mod == "Other Mod");
+                Assert(ServerPanel.API.Services.Assistant.ZomboidLogAnalyzer.Recommend(other) == "check_dependencies", "A missing require did not point to dependencies");
+                return Task.CompletedTask;
+            });
             await Check("Changing a password revokes the old JWT immediately", async () =>
             {
                 var response = await owner.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = Password, newPassword = "NewSynthetic456!" });
