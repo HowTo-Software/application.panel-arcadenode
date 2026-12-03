@@ -13,6 +13,7 @@ public interface IServerService
     Task<ServerDto?> CreateServerFromCartridgeAsync(CreateCartridgeServerRequest request, Guid ownerId);
     Task<ServerDto?> CreateServerFromEggAsync(Guid eggId, CreateEggServerRequest request, Guid ownerId);
     Task<ServerDto?> UpdateServerAsync(Guid id, UpdateServerRequest request);
+    Task<ServerDto?> ReconfigureServerAsync(Guid id, ReconfigureServerRequest request);
     Task<bool> DeleteServerAsync(Guid id);
     Task<bool> UpdateServerStatusAsync(Guid id, ServerStatus status);
     Task<bool> SuspendServerAsync(Guid id, bool suspended);

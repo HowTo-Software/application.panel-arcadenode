@@ -161,6 +161,28 @@ public class ServersController : ControllerBase
     }
 
     /// <summary>
+    /// Administrator reconfiguration: memory, CPU, ports and variables. The server must be stopped; its data volume is kept.
+    /// </summary>
+    [HttpPut("{id:guid}/configuration")]
+    [Authorize(Roles = "Admin,SuperAdmin")]
+    [ApiKeyAccess(ApiResources.Servers, personal: false)]
+    [ProducesResponseType(typeof(ServerDto), 200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(404)]
+    public async Task<IActionResult> Reconfigure(Guid id, [FromBody] ReconfigureServerRequest request)
+    {
+        try
+        {
+            var updated = await _serverService.ReconfigureServerAsync(id, request);
+            return updated is null ? NotFound() : await DescribeServerAsync(updated);
+        }
+        catch (System.ComponentModel.DataAnnotations.ValidationException error)
+        {
+            return BadRequest(new { message = error.Message });
+        }
+    }
+
+    /// <summary>
     /// Delete a server
     /// </summary>
     [HttpDelete("{id:guid}")]

@@ -7,6 +7,9 @@ public interface IDockerService
 {
     Task<string> CreateContainerAsync(GameServer server);
     Task<string> PrepareRestoredContainerAsync(GameServer server, string digest);
+    Task<string> BeginRecreateAsync(GameServer server);
+    Task RollbackRecreateAsync(GameServer server, string newContainerId);
+    Task CommitRecreateAsync(GameServer server);
     Task<bool> StartContainerAsync(Guid serverId);
     Task<bool> StopContainerAsync(Guid serverId);
     Task<bool> KillContainerAsync(Guid serverId);

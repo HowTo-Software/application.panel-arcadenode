@@ -92,6 +92,95 @@ public sealed class DockerService(PanelDbContext db, IDockerClientFactory client
         return created.ID;
     }
 
+    // Recreating a container (new limits, ports or variables) keeps the data volume and the old container until the
+    // database confirms the swap, so a failure at any step can put the previous container back.
+    private static string PreviousName(Guid serverId) => $"arcadenode-{serverId:N}-previous";
+
+    public Task<string> BeginRecreateAsync(GameServer server) =>
+        DiagnosticLog.RunAsync(logger, DiagnosticPoints.Provisioning, () => BeginRecreateCore(server), server.Id, server.NodeId);
+
+    private async Task<string> BeginRecreateCore(GameServer server)
+    {
+        var node = await db.Nodes.AsNoTracking().SingleAsync(n => n.Id == server.NodeId);
+        var client = clients.GetClient(node.DockerEndpoint);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        await using var operation = await operations.AcquireAsync(server.Id, timeout.Token);
+        var current = $"arcadenode-{server.Id:N}";
+        var previous = PreviousName(server.Id);
+        var storedId = await db.Servers.AsNoTracking().Where(s => s.Id == server.Id).Select(s => s.ContainerId).SingleAsync(timeout.Token);
+        if (string.IsNullOrWhiteSpace(storedId)) throw new InvalidOperationException("Container not provisioned.");
+
+        // A leftover from an interrupted recreate: either the real container was left renamed (put it back) or it is junk.
+        var leftover = await TryInspectAsync(client, previous, timeout.Token);
+        if (leftover is not null)
+        {
+            if (!MatchesContainerLabels(server.Id, server.NodeId, server.OwnerId, leftover.Config?.Labels))
+                throw new InvalidOperationException("A container with the reserved temporary name does not belong to this server.");
+            if (leftover.ID == storedId)
+            {
+                if (await TryInspectAsync(client, current, timeout.Token) is { } junk && junk.ID != storedId)
+                    await client.Containers.RemoveContainerAsync(junk.ID, new ContainerRemoveParameters { Force = false, RemoveVolumes = false }, timeout.Token);
+                await client.Containers.RenameContainerAsync(storedId, new ContainerRenameParameters { NewName = current }, timeout.Token);
+            }
+            else await client.Containers.RemoveContainerAsync(leftover.ID, new ContainerRemoveParameters { Force = false, RemoveVolumes = false }, timeout.Token);
+        }
+
+        var old = await client.Containers.InspectContainerAsync(storedId, timeout.Token);
+        if (!MatchesContainerLabels(server.Id, server.NodeId, server.OwnerId, old.Config?.Labels))
+            throw DiagnosticLog.Mark(new InvalidOperationException("Container ownership labels do not match the server record."), DiagnosticPoints.DockerIdentity);
+        if (old.State?.Running == true || old.State?.Paused == true || old.State?.Restarting == true)
+            throw new ValidationException("Stop the server before changing its configuration.");
+
+        await client.Containers.RenameContainerAsync(storedId, new ContainerRenameParameters { NewName = previous }, timeout.Token);
+        try { return await CreateContainerAsyncCore(server, null); }
+        catch
+        {
+            await client.Containers.RenameContainerAsync(storedId, new ContainerRenameParameters { NewName = current }, CancellationToken.None);
+            throw;
+        }
+    }
+
+    /// <summary>Undoes <see cref="BeginRecreateAsync"/>: removes the new container and puts the previous one back.</summary>
+    public async Task RollbackRecreateAsync(GameServer server, string newContainerId)
+    {
+        var node = await db.Nodes.AsNoTracking().SingleAsync(n => n.Id == server.NodeId);
+        var client = clients.GetClient(node.DockerEndpoint);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        await using var operation = await operations.AcquireAsync(server.Id, timeout.Token);
+        var created = await TryInspectAsync(client, newContainerId, timeout.Token);
+        if (created is not null && MatchesContainerLabels(server.Id, server.NodeId, server.OwnerId, created.Config?.Labels))
+            await client.Containers.RemoveContainerAsync(created.ID, new ContainerRemoveParameters { Force = false, RemoveVolumes = false }, timeout.Token);
+        if (await TryInspectAsync(client, PreviousName(server.Id), timeout.Token) is { } previous &&
+            MatchesContainerLabels(server.Id, server.NodeId, server.OwnerId, previous.Config?.Labels))
+            await client.Containers.RenameContainerAsync(previous.ID, new ContainerRenameParameters { NewName = $"arcadenode-{server.Id:N}" }, timeout.Token);
+    }
+
+    /// <summary>Finishes a recreate once the database points to the new container: the previous one is removed.</summary>
+    public async Task CommitRecreateAsync(GameServer server)
+    {
+        var node = await db.Nodes.AsNoTracking().SingleAsync(n => n.Id == server.NodeId);
+        var client = clients.GetClient(node.DockerEndpoint);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var operation = await operations.AcquireAsync(server.Id, timeout.Token);
+        try
+        {
+            if (await TryInspectAsync(client, PreviousName(server.Id), timeout.Token) is { } previous &&
+                MatchesContainerLabels(server.Id, server.NodeId, server.OwnerId, previous.Config?.Labels))
+                await client.Containers.RemoveContainerAsync(previous.ID, new ContainerRemoveParameters { Force = false, RemoveVolumes = false }, timeout.Token);
+        }
+        catch (Exception error) when (error is DockerApiException or HttpRequestException or OperationCanceledException)
+        {
+            // The server already runs on the new container; the next recreate cleans the leftover.
+            logger.LogWarning("Could not remove the previous container after a recreate ({ErrorType}).", error.GetType().Name);
+        }
+    }
+
+    private static async Task<ContainerInspectResponse?> TryInspectAsync(DockerClient client, string nameOrId, CancellationToken token)
+    {
+        try { return await client.Containers.InspectContainerAsync(nameOrId, token); }
+        catch (DockerApiException error) when (error.StatusCode == HttpStatusCode.NotFound) { return null; }
+    }
+
     private async Task<(GameServer Server, DockerClient Client, ContainerInspectResponse Inspect)> ResolveAsync(Guid id, CancellationToken token)
     {
         var server = await db.Servers.AsNoTracking().Include(s => s.Node).SingleOrDefaultAsync(s => s.Id == id, token)
