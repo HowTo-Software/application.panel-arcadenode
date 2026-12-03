@@ -227,6 +227,8 @@ try
 
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddSingleton<LoginThrottle>();
+    builder.Services.AddSingleton<PanelSettings>();
+    if (!builder.Environment.IsEnvironment("Testing")) builder.Services.AddHostedService<AuditRetentionWorker>();
     builder.Services.AddScoped<IAuthService, AuthService>();
     builder.Services.AddScoped<IServerService, ServerService>();
     builder.Services.AddScoped<INodeService, NodeService>();

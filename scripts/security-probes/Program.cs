@@ -3136,6 +3136,21 @@ public static class Runner
                 using var adminRead = await admin.GetAsync($"/api/servers/{fixture.ServerId}/activity");
                 Assert(adminRead.IsSuccessStatusCode, "The administrator could not read the server activity");
             });
+            await Check("Panel settings are validated, stored and limited to super administrators", async () =>
+            {
+                using var denied = await owner.GetAsync("/api/admin/settings");
+                Assert(denied.StatusCode == HttpStatusCode.Forbidden, "A normal user read the panel settings");
+                using var deniedWrite = await owner.PutAsJsonAsync("/api/admin/settings/audit.retentionDays", new { value = 30 });
+                Assert(deniedWrite.StatusCode == HttpStatusCode.Forbidden, "A normal user changed a panel setting");
+                using var tooLow = await admin.PutAsJsonAsync("/api/admin/settings/audit.retentionDays", new { value = 1 });
+                Assert(tooLow.StatusCode == HttpStatusCode.BadRequest, "A retention below the minimum was accepted");
+                using var unknown = await admin.PutAsJsonAsync("/api/admin/settings/made.up", new { value = 5 });
+                Assert(unknown.StatusCode == HttpStatusCode.NotFound, "An undeclared setting was accepted");
+                using var saved = await admin.PutAsJsonAsync("/api/admin/settings/audit.retentionDays", new { value = 45 });
+                Assert(saved.StatusCode == HttpStatusCode.NoContent, "A valid setting was refused");
+                var listing = await admin.GetStringAsync("/api/admin/settings");
+                Assert(listing.Contains("\"value\":45") && listing.Contains("\"default\":180"), "The stored setting was not listed");
+            });
             await Check("Changing a password revokes the old JWT immediately", async () =>
             {
                 var response = await owner.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = Password, newPassword = "NewSynthetic456!" });

@@ -28,10 +28,12 @@ public class AuthService : IAuthService
     private readonly IDataProtector _totpProtector;
     private readonly LoginThrottle? _throttle;
     private readonly IHttpContextAccessor? _http;
+    private readonly PanelSettings? _settings;
 
     public AuthService(PanelDbContext context, IConfiguration configuration, ILogger<AuthService> logger,
-        IDataProtectionProvider dataProtection, LoginThrottle? throttle = null, IHttpContextAccessor? http = null)
+        IDataProtectionProvider dataProtection, LoginThrottle? throttle = null, IHttpContextAccessor? http = null, PanelSettings? settings = null)
     {
+        _settings = settings;
         _throttle = throttle;
         _http = http;
         _context = context;
@@ -264,7 +266,7 @@ public class AuthService : IAuthService
     {
         var old = await _context.AuthSessions.Where(s => s.UserId == user.Id).OrderByDescending(s => s.CreatedAt).ToListAsync();
         _context.AuthSessions.RemoveRange(old.Where(s => s.ExpiresAt <= DateTime.UtcNow).Concat(old.Where(s => s.ExpiresAt > DateTime.UtcNow).Skip(9)).Distinct());
-        var session = new AuthSession { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddMinutes(30) };
+        var session = new AuthSession { UserId = user.Id, ExpiresAt = DateTime.UtcNow.AddMinutes(_settings is null ? 30 : await _settings.GetAsync(PanelSettings.SessionMinutes)) };
         _context.AuthSessions.Add(session);
         await DiagnosticLog.RunAsync(_logger, DiagnosticPoints.DatabaseWrite, () => _context.SaveChangesAsync());
         return new AuthResponse(GenerateJwtToken(user, session), MapToDto(user), session.ExpiresAt);

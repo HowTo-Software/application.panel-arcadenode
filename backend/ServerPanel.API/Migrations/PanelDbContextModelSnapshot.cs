@@ -740,6 +740,28 @@ namespace ServerPanel.API.Migrations
                     b.ToTable("Nodes");
                 });
 
+            modelBuilder.Entity("ServerPanel.API.Models.PanelSetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("UpdatedById")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("PanelSettings");
+                });
+
             modelBuilder.Entity("ServerPanel.API.Models.Schedule", b =>
                 {
                     b.Property<Guid>("Id")

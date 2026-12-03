@@ -24,6 +24,7 @@ public class PanelDbContext : DbContext
     public DbSet<ScheduleTask> ScheduleTasks { get; set; }
     public DbSet<InviteCode> InviteCodes { get; set; }
     public DbSet<AuditLog> AuditLogs { get; set; }
+    public DbSet<PanelSetting> PanelSettings { get; set; }
     public DbSet<AuthSession> AuthSessions { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

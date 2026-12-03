@@ -17,6 +17,7 @@ import { useI18n } from '@/i18n'
 const Migrations = lazy(() => import('@/pages/admin/Migrations'))
 const DeployWizard = lazy(() => import('@/pages/admin/DeployWizard'))
 const ApiKeys = lazy(() => import('@/pages/admin/ApiKeys'))
+const PanelSettings = lazy(() => import('@/pages/admin/PanelSettings'))
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
@@ -111,6 +112,16 @@ function App() {
             <SuperAdminRoute>
               <Suspense fallback={<p role="status">{t('Carregando…')}</p>}>
                 <ApiKeys />
+              </Suspense>
+            </SuperAdminRoute>
+          }
+        />
+        <Route
+          path="admin/settings"
+          element={
+            <SuperAdminRoute>
+              <Suspense fallback={<p role="status">{t('Carregando…')}</p>}>
+                <PanelSettings />
               </Suspense>
             </SuperAdminRoute>
           }
