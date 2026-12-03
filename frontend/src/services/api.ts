@@ -111,6 +111,12 @@ export const serverService = {
     return data
   },
 
+  reconfigure: async (id: string, request: { memoryLimit?: number; cpuLimit?: number; cpuCores?: number[]; port?: number;
+    additionalPorts?: number[]; environmentVariables?: Record<string, string> }): Promise<Server> => {
+    const { data } = await api.put<Server>(`/servers/${id}/configuration`, request)
+    return data
+  },
+
   update: async (id: string, request: Partial<CreateServerRequest>): Promise<Server> => {
     const { data } = await api.put<Server>(`/servers/${id}`, request)
     return data

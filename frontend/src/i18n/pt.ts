@@ -213,4 +213,6 @@ export const pt: Record<string, string> = {
   "This mod file is already installed.": "Este arquivo de mod já está instalado.",
   "The downloaded file did not match what CurseForge published. Nothing was installed.": "O arquivo baixado não bate com o que o CurseForge publicou. Nada foi instalado.",
   "This node cannot download mods yet. Update the node service.": "Este node ainda não baixa mods. Atualize o serviço do node.",
+  "Stop the server before changing its configuration.": "Pare o servidor antes de alterar a configuração.",
+  "This server has no container to reconfigure.": "Este servidor não tem container para reconfigurar.",
 }

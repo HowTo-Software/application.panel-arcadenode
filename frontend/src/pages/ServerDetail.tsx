@@ -30,6 +30,7 @@ import { AxiosError } from 'axios'
 import { serverService } from '@/services/api'
 import { ServerSchedules } from '@/components/ServerSchedules'
 import { ServerAssistant } from '@/components/ServerAssistant'
+import { ServerResourcesPanel } from '@/components/ServerResourcesPanel'
 import { ServerMods } from '@/components/ServerMods'
 import { ServerMinecraftMods } from '@/components/ServerMinecraftMods'
 import { useAuthStore } from '@/stores/authStore'
@@ -625,7 +626,10 @@ export default function ServerDetail() {
             </section>
           )}
           {tab === 'settings' && (
-            <ServerSettings key={server.id} server={server} />
+            <>
+              <ServerSettings key={server.id} server={server} />
+              {isAdmin && <ServerResourcesPanel key={`res-${server.id}`} server={server} />}
+            </>
           )}
           {accessibleTabs.files && (tab === 'files' || openedFileServer === server.id) && (
             <div hidden={tab !== 'files'}>
