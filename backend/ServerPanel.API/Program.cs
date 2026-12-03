@@ -205,7 +205,12 @@ try
             PartitionedRateLimiter.Create<HttpContext, string>(context => RateLimitPartition.GetFixedWindowLimiter(ClientIp(context), _ =>
                 new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })),
             PartitionedRateLimiter.Create<HttpContext, string>(context => RateLimitPartition.GetConcurrencyLimiter(ClientIp(context), _ =>
-                new ConcurrencyLimiterOptions { PermitLimit = 10, QueueLimit = 0 })));
+                new ConcurrencyLimiterOptions { PermitLimit = 10, QueueLimit = 0 })),
+            // Each API key has its own budget, so one noisy integration cannot use up the address-wide limit of others.
+            PartitionedRateLimiter.Create<HttpContext, string>(context => ApiKeyDefaults.RateLimitKey(context) is { } keyId
+                ? RateLimitPartition.GetFixedWindowLimiter("key:" + keyId, _ =>
+                    new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })
+                : RateLimitPartition.GetNoLimiter("no-key")));
         options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(ClientIp(context), _ =>
             new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         options.AddPolicy("sensitive", context => RateLimitPartition.GetFixedWindowLimiter(ClientIp(context), _ =>

@@ -3,6 +3,7 @@ using ServerPanel.API.Models;
 using System.Diagnostics;
 using System.Security.Claims;
 using ServerPanel.API.Diagnostics;
+using ServerPanel.API.Security.ApiKeys;
 
 namespace ServerPanel.API.Middleware;
 
@@ -27,7 +28,8 @@ public class AuditLogMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (!IsAuditableMethod(context.Request.Method))
+        // Reads made with an API key are recorded too: a key can read data without anyone being signed in.
+        if (!IsAuditableMethod(context.Request.Method) && !ApiKeyDefaults.IsApiKey(context.User))
         {
             await _next(context);
             return;
