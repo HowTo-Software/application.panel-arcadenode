@@ -150,6 +150,9 @@ namespace ServerPanel.API.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("nvarchar(2048)");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("StatusCode")
                         .HasColumnType("int");
 
@@ -172,6 +175,8 @@ namespace ServerPanel.API.Migrations
                     b.HasIndex("Timestamp");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("ServerId", "Timestamp");
 
                     b.ToTable("AuditLogs");
                 });

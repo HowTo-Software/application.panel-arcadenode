@@ -185,6 +185,7 @@ public class PanelDbContext : DbContext
         {
             entity.HasIndex(e => e.Timestamp);
             entity.HasIndex(e => e.UserId);
+            entity.HasIndex(e => new { e.ServerId, e.Timestamp });
         });
 
         // NOTE: Admin user is seeded in Program.cs at runtime to ensure 

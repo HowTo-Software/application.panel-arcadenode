@@ -80,6 +80,7 @@ public class AuditLogMiddleware
                 StatusCode = context.Items["AuditStatus"] as int? ?? context.Response.StatusCode,
                 IpAddress = context.Connection.RemoteIpAddress?.ToString(),
                 UserAgent = Truncate(context.Request.Headers.UserAgent.ToString(), 512),
+                ServerId = ServerIdOf(context.Request.Path.Value),
                 DurationMs = durationMs
             });
 
@@ -96,6 +97,15 @@ public class AuditLogMiddleware
     {
         var name = context.User.FindFirst(ClaimTypes.Name)?.Value ?? context.Items["AuditUsername"] as string ?? string.Empty;
         return context.User.FindFirst("api_key_identifier")?.Value is { Length: > 0 } key ? $"{name} [key:{key}]" : name;
+    }
+
+    /// <summary>Reads the server id from <c>/api/servers/{id}/...</c> (or the same path under another prefix).</summary>
+    internal static Guid? ServerIdOf(string? path)
+    {
+        if (path is null) return null;
+        var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var at = Array.FindIndex(parts, part => part.Equals("servers", StringComparison.OrdinalIgnoreCase));
+        return at >= 0 && at + 1 < parts.Length && Guid.TryParse(parts[at + 1], out var id) ? id : null;
     }
 
     private static string Truncate(string value, int maxLength) =>

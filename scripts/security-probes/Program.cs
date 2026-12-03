@@ -3117,6 +3117,25 @@ public static class Runner
                 Assert(ServerPanel.API.Services.Assistant.ZomboidLogAnalyzer.Recommend(other) == "check_dependencies", "A missing require did not point to dependencies");
                 return Task.CompletedTask;
             });
+            await Check("Server activity shows changes to the owner and administrators only, and hides addresses from the owner", async () =>
+            {
+                var rename = await owner.PutAsJsonAsync($"/api/servers/{fixture.ServerId}", new { name = "Activity probe", description = "x" });
+                Assert(rename.IsSuccessStatusCode, "The rename for the activity probe failed");
+                string body = "";
+                for (var attempt = 0; attempt < 20 && !body.Contains("Activity", StringComparison.Ordinal) && !body.Contains("\"method\":\"PUT\""); attempt++)
+                {
+                    using var read = await owner.GetAsync($"/api/servers/{fixture.ServerId}/activity");
+                    Assert(read.IsSuccessStatusCode, "The owner could not read the server activity");
+                    body = await read.Content.ReadAsStringAsync();
+                    if (!body.Contains("\"method\":\"PUT\"")) await Task.Delay(100);
+                }
+                Assert(body.Contains("\"method\":\"PUT\""), "The change was not listed in the server activity");
+                Assert(body.Contains("\"ipAddress\":null"), "The owner saw source addresses");
+                using var foreign = await other.GetAsync($"/api/servers/{fixture.ServerId}/activity");
+                Assert(foreign.StatusCode == HttpStatusCode.Forbidden, "A foreign account read the server activity");
+                using var adminRead = await admin.GetAsync($"/api/servers/{fixture.ServerId}/activity");
+                Assert(adminRead.IsSuccessStatusCode, "The administrator could not read the server activity");
+            });
             await Check("Changing a password revokes the old JWT immediately", async () =>
             {
                 var response = await owner.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = Password, newPassword = "NewSynthetic456!" });
