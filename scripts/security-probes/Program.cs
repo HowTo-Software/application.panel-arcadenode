@@ -3285,6 +3285,21 @@ public static class Runner
                 Assert(removed.Status == HttpStatusCode.NoContent, $"A cancelled order was not deleted ({(int)removed.Status}: {removed.Body})");
                 Assert((await Call("GET", "/api/provisioning/servers/order-1001", site)).Status == HttpStatusCode.NotFound, "A deleted order is still visible");
             });
+            await Check("Repeated failure logs are capped per place and minute and say so once", () =>
+            {
+                var place = "probe:" + Guid.NewGuid().ToString("N");
+                var limit = ServerPanel.API.Diagnostics.DiagnosticLog.MaximumLinesPerMinute;
+                var written = 0;
+                var announcements = 0;
+                for (var index = 0; index < limit * 3; index++)
+                {
+                    if (ServerPanel.API.Diagnostics.DiagnosticLog.ShouldWrite(place, 1000, out var announce)) written++;
+                    if (announce) announcements++;
+                }
+                Assert(written == limit && announcements == 1, $"The log cap wrote {written} lines and announced {announcements} times");
+                Assert(ServerPanel.API.Diagnostics.DiagnosticLog.ShouldWrite(place, 1001, out _), "The log cap did not reset in the next minute");
+                return Task.CompletedTask;
+            });
             await Check("Server activity shows changes to the owner and administrators only, and hides addresses from the owner", async () =>
             {
                 var rename = await owner.PutAsJsonAsync($"/api/servers/{fixture.ServerId}", new { name = "Activity probe", description = "x" });

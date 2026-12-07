@@ -661,6 +661,28 @@ internal static class NodeProgram
                 }
             }
         });
+        // Abandoned upload sessions keep a sparse staging file that counts against the quota. Sweep them every few hours.
+        var uploadRetention = TimeSpan.FromHours(Math.Max(1, config.GetValue("UploadSessionRetentionHours", 48)));
+        var stopping = app.Lifetime.ApplicationStopping;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromMinutes(5), stopping);
+                while (!stopping.IsCancellationRequested)
+                {
+                    foreach (var id in volumes.VolumeIds())
+                    {
+                        using var lease = volumes.Open(id);
+                        if (lease is null) continue;
+                        try { lease.Volume.SweepAbandonedUploads(DateTimeOffset.UtcNow - uploadRetention, stopping); }
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { }
+                    }
+                    await Task.Delay(TimeSpan.FromHours(6), stopping);
+                }
+            }
+            catch (OperationCanceledException) { }
+        }, stopping);
         await app.RunAsync();
     }
 

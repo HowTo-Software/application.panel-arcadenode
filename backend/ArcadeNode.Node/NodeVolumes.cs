@@ -49,6 +49,14 @@ internal sealed class NodeVolumes : IDisposable
     private static bool IsDescendant(string path, string directory) =>
         path.StartsWith(Path.EndsInDirectorySeparator(directory) ? directory : directory + '/', StringComparison.Ordinal);
 
+    /// <summary>Every server volume this node serves: the configured ones and the managed directories found on disk.</summary>
+    public IReadOnlyList<Guid> VolumeIds()
+    {
+        var ids = new HashSet<Guid>(_volumes.Keys);
+        if (_managedRoot is not null) foreach (var id in _managedRoot.ListManagedVolumeIds()) ids.Add(id);
+        return ids.ToList();
+    }
+
     public Lease? Open(Guid id)
     {
         if (_volumes.TryGetValue(id, out var configured)) return new Lease(configured);

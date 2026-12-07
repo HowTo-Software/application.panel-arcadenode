@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Microsoft.Data.SqlClient;
 
@@ -26,10 +27,31 @@ public static class DiagnosticLog
 
     // Never pass the exception object, message, bodies, credentials or arbitrary URLs
     // to ILogger. Providers may serialize them. Only fixed messages and safe metadata.
+    // A flood of the same failure (a node that is down, a bad request repeated) must not fill the disk with identical lines.
+    // Each place may write this many lines per minute; the first suppressed one says so, the rest are dropped.
+    public const int MaximumLinesPerMinute = 30;
+    private const int MaximumTrackedPlaces = 2000;
+    private static readonly ConcurrentDictionary<string, (long Minute, int Count)> Recent = new(StringComparer.Ordinal);
+
+    public static bool ShouldWrite(string place, long minute, out bool announceSuppression)
+    {
+        announceSuppression = false;
+        if (Recent.Count > MaximumTrackedPlaces) Recent.Clear();
+        var state = Recent.AddOrUpdate(place, (minute, 1), (_, current) => current.Minute == minute ? (minute, current.Count + 1) : (minute, 1));
+        if (state.Count <= MaximumLinesPerMinute) return true;
+        announceSuppression = state.Count == MaximumLinesPerMinute + 1;
+        return false;
+    }
+
     public static void Write(ILogger logger, DiagnosticPoint point, Exception? exception = null,
         Guid? serverId = null, Guid? nodeId = null, LogLevel? level = null,
         [CallerMemberName] string member = "", [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
+        if (!ShouldWrite($"{point.Code}:{Path.GetFileName(file)}:{line}", Environment.TickCount64 / 60_000, out var announce))
+        {
+            if (announce) logger.LogWarning("[{DiagnosticCode}] Mais de {Limit} ocorrências por minuto neste ponto; as seguintes foram omitidas / More than {Limit} occurrences per minute here; the following were omitted.", point.Code, MaximumLinesPerMinute, MaximumLinesPerMinute);
+            return;
+        }
         var root = exception;
         for (var depth = 0; depth < 7 && root?.InnerException is not null; depth++) root = root.InnerException;
         logger.Log(level ?? point.Level, new EventId(point.Number, point.Code),

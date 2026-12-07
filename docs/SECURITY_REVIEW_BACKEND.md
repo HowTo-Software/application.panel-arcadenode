@@ -25,6 +25,12 @@ Percorri todos os controllers e listei, para cada ação, quem pode chamá-la e 
 4. **Limite de taxa por chave.** Cada chave bem formada tem seu próprio limite (300 requisições por minuto), além do limite por IP.
 5. **Login.** Conta inexistente, bloqueada ou inativa agora também paga uma verificação de senha, então o tempo de resposta não revela o estado da conta. Cinco senhas erradas do mesmo IP bloqueiam só aquele IP para aquela conta; o bloqueio da conta inteira só ocorre após 30 erros, para que um atacante isolado não tranque o dono.
 
+6. **Extração de TAR sem bloquear threads.** O leitor de TAR do node não bloqueia mais uma thread do pool esperando uma leitura assíncrona; a leitura síncrona agora é recusada e a extração usa só leituras assíncronas.
+7. **Rotação da chave JWT.** Coloque a chave antiga em `Jwt__PreviousKeyFile`, aponte `Jwt__KeyFile` para a nova e reinicie: as sessões assinadas pela chave antiga continuam valendo até expirarem. Depois remova a chave antiga. A chave continua exigindo 48 bytes ou mais e vem de arquivo, não do `appsettings`.
+8. **Volume de logs.** Cada ponto de diagnóstico escreve no máximo 30 linhas por minuto; a primeira omitida avisa e as seguintes são descartadas. O log de auditoria no banco tem retenção configurável (padrão 180 dias).
+9. **Uploads abandonados.** O node apaga a cada 6 horas os arquivos temporários de upload sem escrita há mais de 48 horas (`UploadSessionRetentionHours`), pois ocupam cota de disco e não aparecem nas listagens. Sessões em uso são puladas. **Não foi exercitado em Linux real** (depende de `openat2`).
+10. **CSP do frontend.** O Nginx do frontend já envia `Content-Security-Policy` restrita (`script-src 'self'`), o que reduz o alcance de um XSS sobre o token de sessão.
+
 ### Riscos conhecidos que ficaram
 
 - Adivinhação de senha espalhada por muitos IPs só é contida pelo bloqueio global de 30 erros por conta.
@@ -56,6 +62,12 @@ I went through every controller and listed, for each action, who can call it and
 3. **Traceability.** Requests made with a key enter the audit log with the key's public identifier, reads included.
 4. **Per-key rate limit.** Each well-formed key has its own budget (300 requests per minute), on top of the per-IP limit.
 5. **Login.** An unknown, locked or inactive account now also pays one password check, so response time no longer reveals the account state. Five wrong passwords from one IP block only that IP for that account; the account-wide lockout happens only after 30 failures, so a lone attacker cannot lock the owner out.
+
+6. **TAR extraction without blocking threads.** The node's TAR reader no longer blocks a pool thread on an async read; synchronous reads are refused and extraction uses asynchronous reads only.
+7. **JWT key rotation.** Put the old key in `Jwt__PreviousKeyFile`, point `Jwt__KeyFile` at the new one and restart: sessions signed by the old key keep working until they expire. Then remove the old key. The key still needs 48 bytes or more and comes from a file, not from `appsettings`.
+8. **Log volume.** Each diagnostic point writes at most 30 lines per minute; the first omitted one says so and the rest are dropped. The database audit log has configurable retention (default 180 days).
+9. **Abandoned uploads.** The node deletes, every 6 hours, upload staging files with no writes for over 48 hours (`UploadSessionRetentionHours`): they take quota and are hidden from listings. Sessions in use are skipped. **Not exercised on real Linux** (it depends on `openat2`).
+10. **Frontend CSP.** The frontend Nginx already sends a strict `Content-Security-Policy` (`script-src 'self'`), which limits what an XSS could do with the session token.
 
 ### Known risks that remain
 

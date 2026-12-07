@@ -42,6 +42,10 @@ try
         connection = File.ReadAllText(connectionFile).Trim();
     if (builder.Configuration["Jwt:KeyFile"] is { Length: > 0 } jwtFile)
         builder.Configuration["Jwt:Key"] = File.ReadAllText(jwtFile).Trim();
+    // Key rotation: put the old key in Jwt:PreviousKeyFile, switch Jwt:KeyFile to the new one, and sessions signed with the old
+    // key keep working until they expire. Remove the previous key afterwards.
+    if (builder.Configuration["Jwt:PreviousKeyFile"] is { Length: > 0 } previousFile)
+        builder.Configuration["Jwt:PreviousKey"] = File.ReadAllText(previousFile).Trim();
 
     builder.WebHost.ConfigureKestrel(options =>
     {
@@ -160,6 +164,9 @@ try
     var jwtKey = builder.Configuration["Jwt:Key"];
     if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 48 || jwtKey.StartsWith("change-", StringComparison.OrdinalIgnoreCase))
         throw new InvalidOperationException("Set a random JWT key of at least 48 bytes using a secret file.");
+    var previousJwtKey = builder.Configuration["Jwt:PreviousKey"];
+    if (!string.IsNullOrWhiteSpace(previousJwtKey) && (Encoding.UTF8.GetByteCount(previousJwtKey) < 48 || previousJwtKey == jwtKey))
+        throw new InvalidOperationException("The previous JWT key must be a different key of at least 48 bytes.");
     builder.Services.AddScoped<SessionValidator>();
     builder.Services.AddAuthentication(auth =>
     {
@@ -176,6 +183,7 @@ try
             ValidIssuer = builder.Configuration["Jwt:Issuer"] ?? "ArcadeNode",
             ValidAudience = builder.Configuration["Jwt:Audience"] ?? "ArcadeNodeUsers",
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+            IssuerSigningKeys = string.IsNullOrWhiteSpace(previousJwtKey) ? null : [new SymmetricSecurityKey(Encoding.UTF8.GetBytes(previousJwtKey))],
             ClockSkew = TimeSpan.FromSeconds(30), ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
             NameClaimType = ClaimTypes.Name, RoleClaimType = ClaimTypes.Role
         };

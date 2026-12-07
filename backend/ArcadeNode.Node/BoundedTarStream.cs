@@ -28,8 +28,8 @@ internal sealed class BoundedTarStream(Stream input, long maxDataBytes, int maxE
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
     public override void SetLength(long value) => throw new NotSupportedException();
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-    public override int Read(byte[] buffer, int offset, int count) =>
-        ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+    // Blocking on the async read would tie up a thread-pool thread per extraction; the TAR reader is driven asynchronously.
+    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException("Read this stream asynchronously.");
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken token) =>
         ReadAsync(buffer.AsMemory(offset, count), token).AsTask();
 
