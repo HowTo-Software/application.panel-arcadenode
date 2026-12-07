@@ -111,7 +111,10 @@ export const serverService = {
     return data
   },
 
-  reconfigure: async (id: string, request: { memoryLimit?: number; cpuLimit?: number; cpuCores?: number[]; port?: number;
+  getConfiguration: async (id: string) =>
+    (await api.get<{ dockerImage: string; environmentVariables: Record<string, string>; cpuCores: number[]; approvedImages: string[] }>(`/servers/${id}/configuration`)).data,
+
+  reconfigure: async (id: string, request: { dockerImage?: string; memoryLimit?: number; cpuLimit?: number; cpuCores?: number[]; port?: number;
     additionalPorts?: number[]; environmentVariables?: Record<string, string> }): Promise<Server> => {
     const { data } = await api.put<Server>(`/servers/${id}/configuration`, request)
     return data

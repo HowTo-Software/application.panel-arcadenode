@@ -65,7 +65,8 @@ public record ReconfigureServerRequest(
     int[]? CpuCores,
     Dictionary<string, string>? EnvironmentVariables,
     [Range(1024, 65535)] int? Port,
-    int[]? AdditionalPorts
+    int[]? AdditionalPorts,
+    [MaxLength(200)] string? DockerImage = null
 );
 
 public record UpdateServerRequest(

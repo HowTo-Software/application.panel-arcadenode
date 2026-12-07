@@ -255,6 +255,8 @@ public class ServerService : IServerService
         SecurityLimits.Resources(memory, cpu, server.DiskLimit, port);
         if (!SecurityLimits.ValidSecondaryPorts(port, secondary)) throw new ValidationException("Invalid secondary ports.");
         SecurityLimits.EnvironmentVariables(request.EnvironmentVariables);
+        var image = string.IsNullOrWhiteSpace(request.DockerImage) ? server.DockerImage : request.DockerImage.Trim();
+        _enrollment.RequireImage(image);
 
         var node = await _context.Nodes.SingleAsync(n => n.Id == server.NodeId);
         var enrolled = _enrollment.RequireNode(node.DockerEndpoint);
@@ -274,10 +276,11 @@ public class ServerService : IServerService
             throw DiagnosticLog.Mark(new ValidationException("Port is already reserved on this node."), DiagnosticPoints.ServerAdmission);
 
         // Edit the entity only after validation; the old values are kept to restore if Docker or the database refuses.
-        var before = (server.MemoryLimit, server.CpuLimit, server.CpuSet, server.Port, server.AdditionalPorts, server.EnvironmentVariables, server.ContainerId);
+        var before = (server.MemoryLimit, server.CpuLimit, server.CpuSet, server.Port, server.AdditionalPorts, server.EnvironmentVariables, server.DockerImage);
         server.MemoryLimit = memory;
         server.CpuLimit = cpu;
         server.CpuSet = cpuSet;
+        server.DockerImage = image;
         server.Port = port;
         server.AdditionalPorts = secondary.Length == 0 ? null : JsonSerializer.Serialize(secondary);
         if (request.EnvironmentVariables is not null) server.EnvironmentVariables = JsonSerializer.Serialize(request.EnvironmentVariables);
@@ -286,7 +289,7 @@ public class ServerService : IServerService
         try { newContainer = await _dockerService.BeginRecreateAsync(server); }
         catch
         {
-            (server.MemoryLimit, server.CpuLimit, server.CpuSet, server.Port, server.AdditionalPorts, server.EnvironmentVariables, _) = before;
+            (server.MemoryLimit, server.CpuLimit, server.CpuSet, server.Port, server.AdditionalPorts, server.EnvironmentVariables, server.DockerImage) = before;
             throw;
         }
 

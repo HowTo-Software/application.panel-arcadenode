@@ -977,4 +977,7 @@ export const en: Record<string, string> = {
   "Configurações do painel": "Panel settings",
   "Valores que valem para todo o painel. O backend recusa o que estiver fora dos limites.": "Values that apply to the whole panel. The backend refuses anything outside the limits.",
   "Não foi possível carregar as configurações.": "Could not load the settings.",
+  "Imagem": "Image",
+  "Variáveis de ambiente (uma CHAVE=valor por linha)": "Environment variables (one KEY=value per line)",
+  "Use o formato CHAVE=valor, com letras, números e _ na chave.": "Use the KEY=value format, with letters, numbers and _ in the key.",
 }

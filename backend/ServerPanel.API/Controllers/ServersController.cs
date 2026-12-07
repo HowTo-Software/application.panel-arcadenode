@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
@@ -158,6 +159,26 @@ public class ServersController : ControllerBase
 
         var updated = await _serverService.UpdateServerAsync(id, request);
         return updated is null ? NotFound() : await DescribeServerAsync(updated);
+    }
+
+    /// <summary>What an administrator can edit: the current image and variables, and the images the operator approved.</summary>
+    [HttpGet("{id:guid}/configuration")]
+    [Authorize(Roles = "Admin,SuperAdmin")]
+    [ApiKeyAccess(ApiResources.Servers, personal: false)]
+    public async Task<IActionResult> GetConfiguration(Guid id, [FromServices] ServerPanel.API.Data.PanelDbContext db,
+        [FromServices] DockerEnrollment enrollment)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var row = await db.Servers.AsNoTracking().Where(s => s.Id == id)
+            .Select(s => new { s.DockerImage, s.EnvironmentVariables, s.CpuSet }).SingleOrDefaultAsync();
+        if (row is null) return NotFound();
+        var environment = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(row.EnvironmentVariables ?? "{}") ?? new();
+        return Ok(new
+        {
+            row.DockerImage, environmentVariables = environment,
+            cpuCores = row.CpuSet is null ? Array.Empty<int>() : row.CpuSet.Split(',').Select(int.Parse).ToArray(),
+            approvedImages = enrollment.ApprovedImageNames(),
+        });
     }
 
     /// <summary>

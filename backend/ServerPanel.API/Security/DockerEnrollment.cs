@@ -79,6 +79,9 @@ public sealed class DockerEnrollment
         NormalizeEndpoint(endpoint) is { } canonical && _nodes.TryGetValue(canonical, out var node)
             ? node.CpuCapacityPercent : null;
 
+    /// <summary>The images the operator approved, by the name servers use (alias when there is one).</summary>
+    public IReadOnlyList<string> ApprovedImageNames() => _images.Select(item => item.Alias ?? item.Image).ToArray();
+
     public ApprovedGameImage? FindImage(string image) => _images.SingleOrDefault(item => item.Image == image || item.Alias == image);
 
     public ApprovedGameImage RequireImage(string image) => FindImage(image)
