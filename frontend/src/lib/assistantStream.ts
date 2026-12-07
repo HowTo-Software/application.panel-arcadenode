@@ -10,6 +10,7 @@ export interface AssistantAskOptions {
   question: string
   history: AssistantMessage[]
   includeRuntime: boolean
+  includeLogAnalysis?: boolean
   section?: string
   signal: AbortSignal
   onDelta: (text: string) => void
@@ -36,6 +37,7 @@ export async function askAssistant(options: AssistantAskOptions): Promise<{ answ
     body: JSON.stringify({
       question: options.question,
       includeRuntime: options.includeRuntime,
+      includeLogAnalysis: options.includeLogAnalysis || undefined,
       history: options.history.slice(-10),
       section: options.section,
     }),

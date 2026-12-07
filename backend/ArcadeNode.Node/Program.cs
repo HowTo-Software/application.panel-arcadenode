@@ -626,6 +626,41 @@ internal static class NodeProgram
                 }
             }
         });
+        // The last bytes of a file, for logs that are too big to download whole. The first line may be cut by the reader.
+        app.MapGet("/v1/servers/{id:guid}/files/tail", async Task<IResult> (Guid id, string path, int? bytes, HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers.XContentTypeOptions = "nosniff";
+            if (!context.Request.IsHttps || !IsApproved(context.Connection.ClientCertificate))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            using var lease = volumes.Open(id);
+            if (lease is null) return Results.NotFound();
+            FileStream file;
+            try { file = lease.Volume.OpenRead(path); }
+            catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException) { return Results.NotFound(); }
+            await using (file)
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+                deadline.CancelAfter(TimeSpan.FromSeconds(GameFileTransfer.DownloadTimeoutSeconds));
+                try
+                {
+                    var wanted = Math.Clamp(bytes ?? 2 * 1024 * 1024, 1, 4 * 1024 * 1024);
+                    var count = Math.Min(file.Length, wanted);
+                    file.Seek(file.Length - count, SeekOrigin.Begin);
+                    context.Response.ContentLength = count;
+                    context.Response.ContentType = "application/octet-stream";
+                    await GameFileTransfer.CopyExactlyAsync(file, context.Response.Body, count, deadline.Token);
+                    return Results.Empty;
+                }
+                catch (Exception error) when (error is IOException or OperationCanceledException)
+                {
+                    if (context.Response.HasStarted || context.RequestAborted.IsCancellationRequested) { context.Abort(); return Results.Empty; }
+                    context.Response.ContentLength = null;
+                    context.Response.ContentType = null;
+                    return Results.StatusCode(error is OperationCanceledException ? StatusCodes.Status504GatewayTimeout : StatusCodes.Status422UnprocessableEntity);
+                }
+            }
+        });
         await app.RunAsync();
     }
 

@@ -15,7 +15,7 @@ namespace ServerPanel.API.Controllers;
 [Authorize]
 [Route("api/servers/{serverId:guid}/assistant")]
 public sealed class AssistantController(IServerService servers, IDockerService docker, ServerAccess access,
-    AssistantContextBuilder contextBuilder, LocalGameAssistant assistant) : ControllerBase
+    AssistantContextBuilder contextBuilder, LocalGameAssistant assistant, ZomboidLogReader logReader, NodeFileClient nodes) : ControllerBase
 {
     private const int MaximumHistory = 20;
     private const int MaximumHistoryCharacters = 12_000;
@@ -25,7 +25,8 @@ public sealed class AssistantController(IServerService servers, IDockerService d
         bool IncludeRuntime = false,
         List<AssistantMessage>? History = null,
         [StringLength(80)] string? Section = null,
-        [StringLength(4000)] string? ReportedError = null);
+        [StringLength(4000)] string? ReportedError = null,
+        bool IncludeLogAnalysis = false);
 
     /// <summary>Whether the local assistant is reachable and which model it uses.</summary>
     [HttpGet("status")]
@@ -107,7 +108,18 @@ public sealed class AssistantController(IServerService servers, IDockerService d
             !string.IsNullOrEmpty(server.ContainerId)
             ? cancellation => docker.GetContainerStatsAsync(serverId, cancellation)
             : null;
-        var context = await contextBuilder.BuildAsync(server, granted, request.Section, request.ReportedError, token);
+        // Reading a log needs the same right as the log report: the owner or an administrator.
+        ZomboidLogRead? log = null;
+        if (request.IncludeLogAnalysis)
+        {
+            if (!ServerAccess.CanManage(User, server.OwnerId)) return (null, StatusCodes.Status403Forbidden);
+            if (!server.DockerImage.Contains("zomboid", StringComparison.OrdinalIgnoreCase)) return (null, StatusCodes.Status409Conflict);
+            if (server.IsSuspended || !nodes.IsConfigured(server.NodeId)) return (null, StatusCodes.Status409Conflict);
+            try { log = await logReader.ReadLatestAsync(server.NodeId, serverId, token); }
+            catch (Exception error) when (error is HttpRequestException or JsonException) { return (null, StatusCodes.Status502BadGateway); }
+            if (log.Report is null) return (null, log.Status == System.Net.HttpStatusCode.NotFound ? StatusCodes.Status404NotFound : StatusCodes.Status502BadGateway);
+        }
+        var context = await contextBuilder.BuildAsync(server, granted, request.Section, request.ReportedError, token, log);
         return (new(server, request.Question.Trim(), history.Select(message => message with { Content = message.Content.Trim() }).ToList(),
             context, observe), null);
     }

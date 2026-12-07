@@ -1030,4 +1030,5 @@ export const en: Record<string, string> = {
   "Salvar": "Save",
   "Reservado para o próprio sistema da máquina: não é oferecido aos servidores.": "Kept for the machine's own system: not offered to servers.",
   "Reserva da máquina": "Machine reservation",
+  "Incluir a análise dos erros de mods no log": "Include the analysis of mod errors in the log",
 }

@@ -28,7 +28,7 @@ public sealed class AssistantContextBuilder(PanelDbContext db)
     ];
 
     public async Task<string> BuildAsync(ServerDto server, ServerPermission? granted, string? section, string? reportedError,
-        CancellationToken token)
+        CancellationToken token, ZomboidLogRead? log = null)
     {
         var row = await db.Servers.AsNoTracking().Where(item => item.Id == server.Id)
             .Select(item => new { item.EnvironmentVariables, EggName = item.Egg != null ? item.Egg.Name : null })
@@ -59,6 +59,12 @@ public sealed class AssistantContextBuilder(PanelDbContext db)
             visible_settings = visible,
             mods = Mods(game, environment),
             reported_error = AssistantRedactor.Redact(reportedError, 2500),
+            log_analysis = log?.Report is null ? null : new
+            {
+                source_file = AssistantRedactor.Sanitize(log.File, 120),
+                covers_only_the_end_of_the_file = log.Partial,
+                result = AssistantRedactor.Redact(ZomboidLogAnalyzer.ToPrompt(log.Report), 4000),
+            },
         };
         var capabilities = Tabs.Select(tab => new
         {

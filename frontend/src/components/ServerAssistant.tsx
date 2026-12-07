@@ -116,6 +116,9 @@ export function ServerAssistant({ server }: { server: Server }) {
   const [messages, setMessages] = useState<AssistantMessage[]>(() => readStored(serverId))
   const [question, setQuestion] = useState('')
   const [includeRuntime, setIncludeRuntime] = useState(false)
+  const [includeLogs, setIncludeLogs] = useState(false)
+  // The panel reads the log only for the owner and administrators, and only on Project Zomboid servers.
+  const canAnalyzeLogs = game === 'zomboid' && (isAdmin || user?.id === server.ownerId)
   const [draft, setDraft] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -157,7 +160,7 @@ export function ServerAssistant({ server }: { server: Server }) {
     setPending(true)
     try {
       const result = await askAssistant({
-        serverId, question: content, history, includeRuntime, section: 'assistant', signal: abort.signal, onDelta: setDraft,
+        serverId, question: content, history, includeRuntime, includeLogAnalysis: canAnalyzeLogs && includeLogs, section: 'assistant', signal: abort.signal, onDelta: setDraft,
       })
       setMessages((current) => [...current, { role: 'assistant', content: result.answer }])
       if (includeRuntime) setRuntimeNote(result.runtimeIncluded ? t('Amostra de execução incluída.') : t('Amostra indisponível. A resposta usa a configuração do painel.'))
@@ -278,6 +281,11 @@ export function ServerAssistant({ server }: { server: Server }) {
           <label className="flex items-center gap-2 text-sm text-gray-300">
             <input type="checkbox" checked={includeRuntime} onChange={(event) => setIncludeRuntime(event.target.checked)}
               disabled={preview || pending} className="accent-primary-500" />{t('Incluir estado, CPU e memória atuais')}</label>
+          {canAnalyzeLogs && (
+            <label className="flex items-center gap-2 text-sm text-gray-300">
+              <input type="checkbox" checked={includeLogs} onChange={(event) => setIncludeLogs(event.target.checked)}
+                disabled={preview || pending} className="accent-primary-500" />{t('Incluir a análise dos erros de mods no log')}</label>
+          )}
           <div className="flex items-center gap-2">
             <span className="text-xs text-gray-400">{question.length}/2000</span>
             {!pending && lastIsAssistant && <button type="button" className="button button-secondary" onClick={regenerate}>{t('Gerar de novo')}</button>}

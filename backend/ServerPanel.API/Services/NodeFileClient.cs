@@ -94,6 +94,13 @@ public sealed class NodeFileClient(IConfiguration configuration) : IDisposable
     public Task<(HttpStatusCode Status, byte[]? Bytes)> DownloadAsync(Guid nodeId, Guid serverId, string path, CancellationToken cancellationToken) =>
         ReadAsync(nodeId, $"/v1/servers/{serverId:D}/files/download", path, "application/octet-stream", MaxFileBytes, cancellationToken);
 
+    /// <summary>The last <paramref name="bytes"/> (at most 4 MiB) of a file. The first line of the result may be incomplete.</summary>
+    public Task<(HttpStatusCode Status, byte[]? Bytes)> TailAsync(Guid nodeId, Guid serverId, string path, int bytes, CancellationToken cancellationToken)
+    {
+        bytes = Math.Clamp(bytes, 1, 4 * 1024 * 1024);
+        return ReadAsync(nodeId, $"/v1/servers/{serverId:D}/files/tail?bytes={bytes}", path, "application/octet-stream", 4 * 1024 * 1024, cancellationToken);
+    }
+
     public async Task<HttpResponseMessage?> OpenFileAsync(Guid nodeId, Guid serverId, string path, HttpMethod method,
         CancellationToken token)
     {

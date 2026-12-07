@@ -3198,6 +3198,18 @@ public static class Runner
                 using var rotate = await owner.PostAsync($"{path}/{Guid.NewGuid()}/rotate-password", null);
                 Assert(rotate.StatusCode == HttpStatusCode.ServiceUnavailable, "A password was rotated without a database host");
             });
+            await Check("Log analysis in the assistant needs a Zomboid server and the owner, and sends nothing to the model otherwise", async () =>
+            {
+                // The assistant limiter allows 5 requests a minute per address and the checks above used them.
+                await Task.Delay(TimeSpan.FromSeconds(62));
+                var path = $"/api/servers/{fixture.ServerId}/assistant/stream";
+                var before = fixture.AssistantRequests.Count;
+                using var foreign = await other.PostAsJsonAsync(path, new { question = "why does it crash?", includeLogAnalysis = true });
+                Assert(foreign.StatusCode == HttpStatusCode.Forbidden, "A foreign account asked for a log analysis");
+                using var notZomboid = await owner.PostAsJsonAsync(path, new { question = "why does it crash?", includeLogAnalysis = true });
+                Assert(notZomboid.StatusCode == HttpStatusCode.Conflict, "A log analysis was attempted on a server that is not Project Zomboid");
+                Assert(fixture.AssistantRequests.Count == before, "A refused log analysis still reached the model");
+            });
             await Check("Changing a password revokes the old JWT immediately", async () =>
             {
                 var response = await owner.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = Password, newPassword = "NewSynthetic456!" });
