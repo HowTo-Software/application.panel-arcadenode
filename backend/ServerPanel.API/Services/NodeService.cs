@@ -93,10 +93,14 @@ public class NodeService : INodeService
         var diskOver = request.DiskOverallocate ?? node.DiskOverallocate;
         ValidateNode(request.Name ?? node.Name, request.Fqdn ?? node.Fqdn, memory, disk, memoryOver, diskOver,
             request.DaemonPort ?? node.DaemonPort, request.SftpPort ?? node.SftpPort);
-        if (((request.TotalMemory.HasValue || request.MemoryOverallocate.HasValue) &&
-                NodeResources.Capacity(memory, memoryOver) < row.Reserved.Memory) ||
-            ((request.TotalDisk.HasValue || request.DiskOverallocate.HasValue) &&
-                NodeResources.Capacity(disk, diskOver) < row.Reserved.Disk))
+        var hostMemory = request.ReservedMemory ?? node.ReservedMemory;
+        var hostDisk = request.ReservedDisk ?? node.ReservedDisk;
+        if (hostMemory < 0 || hostDisk < 0 || (memory > 0 && hostMemory > memory) || (disk > 0 && hostDisk > disk))
+            throw new ValidationException("The host reservation cannot be larger than the node's total.");
+        if (((request.TotalMemory.HasValue || request.MemoryOverallocate.HasValue || request.ReservedMemory.HasValue) &&
+                NodeResources.Capacity(memory, memoryOver, hostMemory) < row.Reserved.Memory) ||
+            ((request.TotalDisk.HasValue || request.DiskOverallocate.HasValue || request.ReservedDisk.HasValue) &&
+                NodeResources.Capacity(disk, diskOver, hostDisk) < row.Reserved.Disk))
             throw new ValidationException("Node capacity cannot be reduced below reserved resources.");
         node.ReservationVersion = Guid.NewGuid();
         if (!string.IsNullOrEmpty(request.Name)) node.Name = request.Name;
@@ -116,6 +120,8 @@ public class NodeService : INodeService
         node.TotalDisk = disk;
         node.MemoryOverallocate = memoryOver;
         node.DiskOverallocate = diskOver;
+        node.ReservedMemory = hostMemory;
+        node.ReservedDisk = hostDisk;
         // Maintenance drains the node: no new servers or imports are placed on it, running servers are untouched.
         if (request.IsMaintenanceMode.HasValue) node.IsMaintenanceMode = request.IsMaintenanceMode.Value;
 
@@ -324,8 +330,10 @@ public class NodeService : INodeService
         node.LastCheckedAt
     )
     {
-        MemoryCapacity = NodeResources.Capacity(node.TotalMemory, node.MemoryOverallocate),
-        DiskCapacity = NodeResources.Capacity(node.TotalDisk, node.DiskOverallocate),
+        ReservedMemory = node.ReservedMemory,
+        ReservedDisk = node.ReservedDisk,
+        MemoryCapacity = NodeResources.Capacity(node.TotalMemory, node.MemoryOverallocate, node.ReservedMemory),
+        DiskCapacity = NodeResources.Capacity(node.TotalDisk, node.DiskOverallocate, node.ReservedDisk),
         CpuCapacityPercent = _enrollment.GetCpuCapacity(node.DockerEndpoint),
         AllocatedCpuPercent = reserved.Cpu
     };

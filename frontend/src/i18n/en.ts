@@ -1023,4 +1023,11 @@ export const en: Record<string, string> = {
   "Já guardei": "I saved it",
   "Excluir banco de dados?": "Delete the database?",
   "O banco {name} e todos os seus dados serão apagados. Não pode ser desfeito.": "The database {name} and all its data will be deleted. This cannot be undone.",
+  "Reserva salva": "Reservation saved",
+  "Não foi possível salvar a reserva": "Could not save the reservation",
+  "Memória reservada (MB)": "Reserved memory (MB)",
+  "Disco reservado (MB)": "Reserved disk (MB)",
+  "Salvar": "Save",
+  "Reservado para o próprio sistema da máquina: não é oferecido aos servidores.": "Kept for the machine's own system: not offered to servers.",
+  "Reserva da máquina": "Machine reservation",
 }

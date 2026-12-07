@@ -151,7 +151,9 @@ public record UpdateNodeRequest(
     int? TotalDisk,
     int? MemoryOverallocate,
     int? DiskOverallocate,
-    bool? IsMaintenanceMode = null
+    bool? IsMaintenanceMode = null,
+    [Range(0, int.MaxValue)] int? ReservedMemory = null,
+    [Range(0, int.MaxValue)] int? ReservedDisk = null
 );
 
 /// <summary>
@@ -206,6 +208,8 @@ public record NodeDto(
     DateTime? LastCheckedAt
 )
 {
+    public int ReservedMemory { get; init; }
+    public int ReservedDisk { get; init; }
     public long MemoryCapacity { get; init; }
     public long DiskCapacity { get; init; }
     public int? CpuCapacityPercent { get; init; }

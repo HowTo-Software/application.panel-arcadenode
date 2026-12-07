@@ -37,6 +37,12 @@ public class Node
 
     public int DiskOverallocate { get; set; } = 0; // Percentage
 
+    /// <summary>Memory (MB) kept for the host itself. It is taken off the capacity servers can be placed on.</summary>
+    public int ReservedMemory { get; set; } = 0;
+
+    /// <summary>Disk (MB) kept for the host itself.</summary>
+    public int ReservedDisk { get; set; } = 0;
+
     // Docker Configuration
     [Required]
     public string DockerEndpoint { get; set; } = "";

@@ -717,6 +717,12 @@ namespace ServerPanel.API.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("ReservedDisk")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ReservedMemory")
+                        .HasColumnType("int");
+
                     b.Property<int>("SftpPort")
                         .HasColumnType("int");
 

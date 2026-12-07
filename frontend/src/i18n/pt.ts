@@ -224,4 +224,5 @@ export const pt: Record<string, string> = {
   "The database host refused the request.": "O servidor de banco de dados recusou o pedido.",
   "No database host is configured on this panel.": "Nenhum servidor de banco de dados está configurado neste painel.",
   "The server's databases could not be deleted on the database host. Try again.": "Os bancos de dados do servidor não puderam ser excluídos no host. Tente de novo.",
+  "The host reservation cannot be larger than the node's total.": "A reserva da máquina não pode ser maior que o total do nó.",
 }

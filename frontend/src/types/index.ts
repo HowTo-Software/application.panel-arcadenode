@@ -149,6 +149,8 @@ export interface Node {
   allocatedCpuPercent?: number
   isOnline: boolean
   isMaintenanceMode: boolean
+  reservedMemory?: number
+  reservedDisk?: number
   serverCount: number
   createdAt: string
   lastCheckedAt: string | null

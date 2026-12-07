@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { NodeReservationForm } from '@/components/NodeReservationForm'
 import { NodeAllocationsCard } from '@/components/NodeAllocationsCard'
 import { NodeHardwareCard } from '@/components/NodeHardwareCard'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -261,6 +262,10 @@ export default function Nodes() {
                 }}>
                   <summary className="cursor-pointer text-gray-300">{t('Hardware real do nó')}</summary>
                   {hardwareOpen[node.id] && <div className="mt-2"><NodeHardwareCard nodeId={node.id} /></div>}
+                </details>
+                <details className="rounded-lg border border-panel-border px-3 py-2">
+                  <summary className="cursor-pointer text-gray-300">{t('Reserva da máquina')}</summary>
+                  <div className="mt-2"><NodeReservationForm key={`${node.reservedMemory}:${node.reservedDisk}`} nodeId={node.id} memory={node.reservedMemory ?? 0} disk={node.reservedDisk ?? 0} /></div>
                 </details>
                 <details className="rounded-lg border border-panel-border px-3 py-2" onToggle={(event) => {
                   const open = (event.currentTarget as HTMLDetailsElement).open

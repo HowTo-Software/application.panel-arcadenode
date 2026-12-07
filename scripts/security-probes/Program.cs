@@ -158,6 +158,29 @@ public static class Runner
                 }
             });
 
+            await Check("A host reservation shrinks the capacity servers can use and cannot exceed the node or squeeze out reserved servers", async () =>
+            {
+                var path = $"/api/nodes/{fixture.SecondNodeId}";
+                try
+                {
+                    using var reserved = await admin.PutAsJsonAsync(path, new { totalMemory = 8192, totalDisk = 65536, reservedMemory = 2048, reservedDisk = 4096 });
+                    Assert(reserved.IsSuccessStatusCode, "A valid host reservation was refused");
+                    var node = await reserved.Content.ReadFromJsonAsync<JsonElement>();
+                    Assert(node.GetProperty("memoryCapacity").GetInt64() == 6144 && node.GetProperty("diskCapacity").GetInt64() == 61440,
+                        "The host reservation was not taken off the capacity");
+                    using var tooBig = await admin.PutAsJsonAsync(path, new { reservedMemory = 9000 });
+                    Assert(tooBig.StatusCode == HttpStatusCode.BadRequest, "A reservation larger than the node was accepted");
+                    using var negative = await admin.PutAsJsonAsync(path, new { reservedDisk = -1 });
+                    Assert(negative.StatusCode == HttpStatusCode.BadRequest, "A negative reservation was accepted");
+                    using var squeeze = await admin.PutAsJsonAsync(path, new { reservedMemory = 8000 });
+                    Assert(squeeze.StatusCode == HttpStatusCode.BadRequest, "A reservation squeezed out the servers already placed on the node");
+                }
+                finally
+                {
+                    using var restored = await admin.PutAsJsonAsync(path, new { totalMemory = 65536, totalDisk = 524288, reservedMemory = 0, reservedDisk = 0 });
+                    Assert(restored.IsSuccessStatusCode, "Could not restore the node fixture settings");
+                }
+            });
             await Check("Anonymous requests cannot access servers", async () =>
                 Assert((await anonymous.GetAsync("/api/servers")).StatusCode == HttpStatusCode.Unauthorized, "Anonymous server access allowed"));
             await Check("Linux memory and CPU counters are interpreted separately from block I/O", async () =>
