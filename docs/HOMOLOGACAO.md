@@ -98,7 +98,7 @@ Contrato em [PROVISIONING_API.md](PROVISIONING_API.md). Use `curl` com uma chave
 - Token de sessão em cookie HttpOnly (hoje fica no `sessionStorage`, risco aceito e documentado).
 - Criação de conta do cliente pela API de provisionamento; webhooks para o site.
 - Transferência de servidor entre nodes.
-- Testes automatizados de frontend e E2E (há só `tsc`, `i18n:check` e os probes do backend).
+- Teste E2E de ponta a ponta (o frontend tem testes Vitest básicos: `npm test`; o backend tem os probes de segurança).
 
 ## Como me trazer os problemas / How to report problems
 

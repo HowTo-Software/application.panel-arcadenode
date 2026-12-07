@@ -95,6 +95,17 @@ dotnet restore
 dotnet watch run
 ```
 
+### Tests and checks
+
+```bash
+# Backend security probes (in-memory, no Docker or SQL needed)
+cd scripts/security-probes && dotnet run -c Release
+# Frontend: types, translations, unit tests, build
+cd frontend && npx tsc --noEmit && npm run i18n:check && npm test && npm run build
+```
+
+Before testing on a real machine, follow [docs/HOMOLOGACAO.md](docs/HOMOLOGACAO.md). The contract for the sales site is in [docs/PROVISIONING_API.md](docs/PROVISIONING_API.md).
+
 ### Frontend (React)
 
 ```bash
