@@ -10,12 +10,31 @@ services:
       Security__DataProtectionKeyDirectory: /var/lib/arcadenode/keys
       NodeConfigurationPath: /etc/arcadenode/nodes.json
       Security__TrustedProxies__0: 172.30.0.10
+      # Optional features. Empty values keep a feature off. Secrets belong in the .env file kept outside the repository.
+      CurseForge__ApiKey: ${CURSEFORGE_API_KEY:-}
+      Steam__WebApiKey: ${STEAM_WEB_API_KEY:-}
+      DatabaseHost__Host: ${DatabaseHost__Host:-}
+      DatabaseHost__Port: ${DatabaseHost__Port:-3306}
+      DatabaseHost__AdminUser: ${DatabaseHost__AdminUser:-}
+      DatabaseHost__AdminPassword: ${DatabaseHost__AdminPassword:-}
+      DatabaseHost__PublicHost: ${DatabaseHost__PublicHost:-}
+      DatabaseHost__ClientHost: ${DatabaseHost__ClientHost:-%}
+      DatabaseHost__MaxPerServer: ${DatabaseHost__MaxPerServer:-5}
+      LocalAssistant__Enabled: ${LocalAssistant__Enabled:-false}
+      LocalAssistant__Endpoint: ${LocalAssistant__Endpoint:-}
+      LocalAssistant__Model: ${LocalAssistant__Model:-}
+      Umbrella__Path: /var/lib/arcadenode/umbrella
+      Umbrella__AutoUpdate: ${Umbrella__AutoUpdate:-true}
+      Umbrella__UpdateHours: ${Umbrella__UpdateHours:-12}
+      Umbrella__Ref: ${Umbrella__Ref:-main}
     secrets:
       - database_connection
       - jwt_key
     volumes:
       - ./cartridges:/app/cartridges:ro
       - data_protection_keys:/var/lib/arcadenode/keys
+      # The Umbrella stubs the panel downloads for the assistant; the container is read-only, so they need their own volume.
+      - umbrella_stubs:/var/lib/arcadenode/umbrella
       - ${NODE_CONFIG_FILE:?Set NODE_CONFIG_FILE}:/etc/arcadenode/nodes.json:ro
       - ${NODE_CERTS_DIR:?Set NODE_CERTS_DIR}:/run/node-certs:ro
     networks:
@@ -88,6 +107,7 @@ services:
 
 volumes:
   data_protection_keys:
+  umbrella_stubs:
 
 networks:
   panel:
