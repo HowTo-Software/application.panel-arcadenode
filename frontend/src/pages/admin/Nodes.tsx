@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { NodeAllocationsCard } from '@/components/NodeAllocationsCard'
 import { NodeHardwareCard } from '@/components/NodeHardwareCard'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
@@ -24,6 +25,7 @@ export default function Nodes() {
   const { t } = useI18n()
   usePageTitle(t('Nós de hospedagem'))
   const queryClient = useQueryClient()
+  const [allocationsOpen, setAllocationsOpen] = useState<Record<string, boolean>>({})
   const [hardwareOpen, setHardwareOpen] = useState<Record<string, boolean>>({})
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(
@@ -259,6 +261,13 @@ export default function Nodes() {
                 }}>
                   <summary className="cursor-pointer text-gray-300">{t('Hardware real do nó')}</summary>
                   {hardwareOpen[node.id] && <div className="mt-2"><NodeHardwareCard nodeId={node.id} /></div>}
+                </details>
+                <details className="rounded-lg border border-panel-border px-3 py-2" onToggle={(event) => {
+                  const open = (event.currentTarget as HTMLDetailsElement).open
+                  setAllocationsOpen((current) => ({ ...current, [node.id]: open }))
+                }}>
+                  <summary className="cursor-pointer text-gray-300">{t('Portas do nó')}</summary>
+                  {allocationsOpen[node.id] && <div className="mt-2"><NodeAllocationsCard nodeId={node.id} /></div>}
                 </details>
                 <div className="flex justify-between">
                   <span className="text-gray-400">{t('Servidores')}</span>
