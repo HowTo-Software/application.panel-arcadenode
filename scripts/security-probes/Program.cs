@@ -3226,6 +3226,65 @@ public static class Runner
                 Assert(ServerPanel.API.Services.Mods.ZomboidModIds.ParseModInfoDetails(System.Text.Encoding.UTF8.GetBytes("id=Bad;Id")) is null, "An id with a semicolon was accepted");
                 return Task.CompletedTask;
             });
+            await Check("Provisioning keys order from the plan catalog only, are idempotent per external id, see only their own orders and cancel before delete", async () =>
+            {
+                string ownerEmail;
+                using (var scope = fixture.Services.CreateScope())
+                {
+                    var db = scope.ServiceProvider.GetRequiredService<PanelDbContext>();
+                    ownerEmail = (await db.Users.AsNoTracking().SingleAsync(u => u.Id == fixture.OwnerId)).Email;
+                }
+                var plan = new { code = "mc-small", name = "Minecraft small", cartridgeId = "minecraft-java", memoryLimit = 2048, cpuLimit = 100, diskLimit = 10240, isActive = true };
+                var planByUser = await Call("POST", "/api/admin/plans", ownerSession, plan);
+                Assert(planByUser.Status is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized, $"A regular user created a plan ({(int)planByUser.Status})");
+                Assert((await Call("POST", "/api/admin/plans", adminSession, new { code = "Bad Code", name = "x", cartridgeId = "minecraft-java", memoryLimit = 2048, cpuLimit = 100, diskLimit = 10240 })).Status == HttpStatusCode.BadRequest, "An invalid plan code was accepted");
+                Assert((await Call("POST", "/api/admin/plans", adminSession, new { code = "both", name = "x", cartridgeId = "minecraft-java", eggId = Guid.NewGuid(), memoryLimit = 2048, cpuLimit = 100, diskLimit = 10240 })).Status == HttpStatusCode.BadRequest, "A plan with an egg and a cartridge was accepted");
+                Assert((await Call("POST", "/api/admin/plans", adminSession, plan)).Status == HttpStatusCode.OK, "The plan was not created");
+                Assert((await Call("POST", "/api/admin/plans", adminSession, plan)).Status == HttpStatusCode.Conflict, "A duplicate plan code was accepted");
+
+                async Task<string> KeyAsync(string name, Dictionary<string, string> permissions)
+                {
+                    var (status, body) = await Call("POST", "/api/admin/api-keys", adminSession, new { name, permissions });
+                    Assert(status == HttpStatusCode.OK, "The provisioning key was not created");
+                    return JsonDocument.Parse(body).RootElement.GetProperty("token").GetString()!;
+                }
+                var site = await KeyAsync("site", new() { ["provisioning"] = "write" });
+                var otherSite = await KeyAsync("other site", new() { ["provisioning"] = "write" });
+                var readOnly = await KeyAsync("viewer", new() { ["provisioning"] = "read" });
+                var serversKey = await KeyAsync("servers only", new() { ["servers"] = "write" });
+
+                var order = new { externalId = "order-1001", planCode = "mc-small", ownerEmail, name = "Customer world" };
+                Assert((await Call("POST", "/api/provisioning/servers", serversKey, order)).Status == HttpStatusCode.Forbidden, "A key without the provisioning resource ordered a server");
+                Assert((await Call("POST", "/api/provisioning/servers", readOnly, order)).Status == HttpStatusCode.Forbidden, "A read-only provisioning key ordered a server");
+                Assert((await Call("POST", "/api/provisioning/servers", adminSession, order)).Status == HttpStatusCode.Forbidden, "A signed-in session used the provisioning API");
+                Assert((await Call("POST", "/api/provisioning/servers", site, new { order.externalId, planCode = "nope", order.ownerEmail, order.name })).Status == HttpStatusCode.NotFound, "An unknown plan was accepted");
+                Assert((await Call("POST", "/api/provisioning/servers", site, new { order.externalId, order.planCode, ownerEmail = "nobody@example.test", order.name })).Status == HttpStatusCode.UnprocessableEntity, "An unknown owner was accepted");
+                Assert((await Call("POST", "/api/provisioning/servers", site, new { externalId = "bad id!", order.planCode, order.ownerEmail, order.name })).Status == HttpStatusCode.BadRequest, "A malformed external id was accepted");
+
+                var created = await Call("POST", "/api/provisioning/servers", site, order);
+                Assert(created.Status == HttpStatusCode.Created, $"The order was not created ({(int)created.Status}: {created.Body})");
+                var firstId = JsonDocument.Parse(created.Body).RootElement.GetProperty("server").GetProperty("id").GetGuid();
+                var again = await Call("POST", "/api/provisioning/servers", site, order);
+                Assert(again.Status == HttpStatusCode.OK && JsonDocument.Parse(again.Body).RootElement.GetProperty("server").GetProperty("id").GetGuid() == firstId, "Repeating an order did not return the same server");
+                Assert((await Call("POST", "/api/provisioning/servers", site, new { order.externalId, planCode = "other", order.ownerEmail, order.name })).Status is HttpStatusCode.Conflict or HttpStatusCode.NotFound, "Reusing an external id for another plan was accepted");
+                using (var scope = fixture.Services.CreateScope())
+                {
+                    var db = scope.ServiceProvider.GetRequiredService<PanelDbContext>();
+                    Assert(await db.Servers.CountAsync(s => s.Name == "Customer world") == 1, "A repeated order created a second server");
+                }
+
+                Assert((await Call("GET", "/api/provisioning/servers/order-1001", otherSite)).Status == HttpStatusCode.NotFound, "A key saw an order made by another key");
+                Assert((await Call("POST", "/api/provisioning/servers/order-1001/cancel", otherSite)).Status == HttpStatusCode.NotFound, "A key cancelled an order made by another key");
+                Assert((await Call("GET", "/api/provisioning/servers/order-1001", readOnly)).Status == HttpStatusCode.NotFound, "A key saw an order made by another key");
+                Assert((await Call("DELETE", "/api/provisioning/servers/order-1001", site)).Status == HttpStatusCode.Conflict, "An order was deleted without being cancelled");
+                var cancelled = await Call("POST", "/api/provisioning/servers/order-1001/cancel", site);
+                Assert(cancelled.Status == HttpStatusCode.OK && JsonDocument.Parse(cancelled.Body).RootElement.GetProperty("state").GetString() == "cancelled", "The order was not cancelled");
+                var shown = JsonDocument.Parse((await Call("GET", "/api/provisioning/servers/order-1001", site)).Body).RootElement.GetProperty("server");
+                Assert(shown.GetProperty("isSuspended").GetBoolean(), "A cancelled order was not suspended");
+                var removed = await Call("DELETE", "/api/provisioning/servers/order-1001", site);
+                Assert(removed.Status == HttpStatusCode.NoContent, $"A cancelled order was not deleted ({(int)removed.Status}: {removed.Body})");
+                Assert((await Call("GET", "/api/provisioning/servers/order-1001", site)).Status == HttpStatusCode.NotFound, "A deleted order is still visible");
+            });
             await Check("Server activity shows changes to the owner and administrators only, and hides addresses from the owner", async () =>
             {
                 var rename = await owner.PutAsJsonAsync($"/api/servers/{fixture.ServerId}", new { name = "Activity probe", description = "x" });

@@ -404,7 +404,8 @@ public sealed class DockerService(PanelDbContext db, IDockerClientFactory client
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await using var operation = await operations.AcquireAsync(serverId, timeout.Token);
         var (server, client, _) = await ResolveAsync(serverId, timeout.Token);
-        if (server.Status != ServerStatus.Stopped && server.Status != ServerStatus.Error)
+        // A suspended server was stopped by the suspension; Docker still refuses (Force = false) if the container is somehow running.
+        if (server.Status is not (ServerStatus.Stopped or ServerStatus.Error or ServerStatus.Suspended))
             throw new ValidationException("Stop the server before removing it.");
         await client.Containers.RemoveContainerAsync(server.ContainerId, new ContainerRemoveParameters { Force = false, RemoveVolumes = false }, timeout.Token);
         return true;

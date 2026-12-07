@@ -26,6 +26,8 @@ public class PanelDbContext : DbContext
     public DbSet<AuditLog> AuditLogs { get; set; }
     public DbSet<PanelSetting> PanelSettings { get; set; }
     public DbSet<ServerDatabase> ServerDatabases { get; set; }
+    public DbSet<ProvisioningPlan> ProvisioningPlans { get; set; }
+    public DbSet<ProvisioningRecord> ProvisioningRecords { get; set; }
     public DbSet<AuthSession> AuthSessions { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -188,6 +190,14 @@ public class PanelDbContext : DbContext
             entity.HasIndex(d => d.Username).IsUnique();
             entity.HasIndex(d => d.ServerId);
             entity.HasOne(d => d.Server).WithMany().HasForeignKey(d => d.ServerId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ProvisioningPlan>(entity => entity.HasIndex(p => p.Code).IsUnique());
+        modelBuilder.Entity<ProvisioningRecord>(entity =>
+        {
+            entity.HasIndex(r => new { r.ApiKeyId, r.ExternalId }).IsUnique();
+            entity.HasIndex(r => r.ServerId);
+            entity.HasOne(r => r.Server).WithMany().HasForeignKey(r => r.ServerId).OnDelete(DeleteBehavior.SetNull);
         });
 
         // AuditLog configuration
