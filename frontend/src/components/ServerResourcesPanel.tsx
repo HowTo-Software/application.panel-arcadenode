@@ -7,8 +7,8 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useI18n } from '@/i18n'
 import type { Server } from '@/types'
 
-const toText = (values: Record<string, string>) => Object.entries(values).map(([key, value]) => `${key}=${value}`).join('
-')
+const lineBreak = String.fromCharCode(10)
+const toText = (values: Record<string, string>) => Object.entries(values).map(([key, value]) => `${key}=${value}`).join(lineBreak)
 
 /** One KEY=VALUE per line. Returns null when a line is not in that form. */
 const parseEnvironment = (text: string): Record<string, string> | null => {
@@ -18,7 +18,7 @@ const parseEnvironment = (text: string): Record<string, string> | null => {
     if (!line.trim()) continue
     const at = line.indexOf('=')
     if (at < 1 || !/^[A-Za-z0-9_]+$/.test(line.slice(0, at).trim())) return null
-    result[line.slice(0, at).trim()] = line.slice(at + 1)
+    result[line.slice(0, at).trim()] = line.slice(at + 1).replace(/\r$/, '')
   }
   return result
 }
