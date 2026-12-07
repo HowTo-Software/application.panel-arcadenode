@@ -3140,6 +3140,33 @@ public static class Runner
                 Assert(ServerPanel.API.Services.Assistant.ZomboidLogAnalyzer.Recommend(other) == "check_dependencies", "A missing require did not point to dependencies");
                 return Task.CompletedTask;
             });
+            await Check("The Umbrella index describes known API names, reports unknown ones and ignores a missing folder", () =>
+            {
+                var dir = Path.Combine(Path.GetTempPath(), "umbrella-probe-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dir);
+                try
+                {
+                    File.WriteAllLines(Path.Combine(dir, "Panel.lua"), [
+                        "---@class ISPanelProbe : ISUIElement",
+                        "---@field selected integer",
+                        "ISPanelProbe = {}",
+                        "---@param x integer",
+                        "---@return number",
+                        "function ISPanelProbe:getBottomProbe(x) end",
+                    ]);
+                    var settings = new Dictionary<string, string?> { ["Umbrella:Path"] = dir };
+                    var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+                    var index = new ServerPanel.API.Services.Assistant.UmbrellaIndex(config, Microsoft.Extensions.Logging.Abstractions.NullLogger<ServerPanel.API.Services.Assistant.UmbrellaIndex>.Instance);
+                    var text = index.Describe(["getBottomProbe", "selected", "nothing_here_xyz"]);
+                    Assert(text.Contains("ISPanelProbe:getBottomProbe(x)", StringComparison.Ordinal) && text.Contains("return number", StringComparison.Ordinal), "A documented function was not described");
+                    Assert(text.Contains("ISPanelProbe.selected: integer", StringComparison.Ordinal), "A field was not described");
+                    Assert(text.Contains("nothing_here_xyz: not found", StringComparison.Ordinal), "An unknown name was not reported as unknown");
+                    var empty = new ServerPanel.API.Services.Assistant.UmbrellaIndex(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), Microsoft.Extensions.Logging.Abstractions.NullLogger<ServerPanel.API.Services.Assistant.UmbrellaIndex>.Instance);
+                    Assert(empty.Describe(["selected"]) == "", "An unconfigured index returned text");
+                }
+                finally { Directory.Delete(dir, true); }
+                return Task.CompletedTask;
+            });
             await Check("Server activity shows changes to the owner and administrators only, and hides addresses from the owner", async () =>
             {
                 var rename = await owner.PutAsJsonAsync($"/api/servers/{fixture.ServerId}", new { name = "Activity probe", description = "x" });

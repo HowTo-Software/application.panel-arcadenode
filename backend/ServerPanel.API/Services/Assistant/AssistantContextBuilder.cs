@@ -10,7 +10,7 @@ namespace ServerPanel.API.Services.Assistant;
 /// Builds the data the assistant may see about one server: its game, version and mods, the limits, the
 /// non-secret settings, and the panel tabs this particular user can open. Everything is redacted and bounded.
 /// </summary>
-public sealed class AssistantContextBuilder(PanelDbContext db)
+public sealed class AssistantContextBuilder(PanelDbContext db, UmbrellaIndex umbrella)
 {
     private const int MaximumVariables = 30;
     private const int MaximumListedMods = 60;
@@ -64,6 +64,8 @@ public sealed class AssistantContextBuilder(PanelDbContext db)
                 source_file = AssistantRedactor.Sanitize(log.File, 120),
                 covers_only_the_end_of_the_file = log.Partial,
                 result = AssistantRedactor.Redact(ZomboidLogAnalyzer.ToPrompt(log.Report), 4000),
+                umbrella_api_reference = umbrella.IsConfigured
+                    ? AssistantRedactor.Redact(umbrella.Describe(ZomboidLogAnalyzer.SymbolsOf(log.Report)), 3000) : null,
             },
         };
         var capabilities = Tabs.Select(tab => new

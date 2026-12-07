@@ -223,6 +223,23 @@ public static partial class ZomboidLogAnalyzer
         return mod.Occurrences >= 100 ? RecommendUpdateOrRemove : RecommendInvestigate;
     }
 
+    [GeneratedRegex(@"attempted index: (?<name>\w+) of non-table")]
+    private static partial Regex IndexedName();
+
+    [GeneratedRegex(@"tried to call nil in (?<name>\w+)", RegexOptions.IgnoreCase)]
+    private static partial Regex CalledName();
+
+    /// <summary>The API names the errors mention (the missing field or function, and the function that raised it), most frequent first.</summary>
+    public static IReadOnlyList<string> SymbolsOf(ZomboidLogReport report, int max = 8) =>
+        report.Mods.SelectMany(mod => mod.Issues)
+            .SelectMany(issue => new[]
+            {
+                (Name: IndexedName().Match(issue.Message) is { Success: true } indexed ? indexed.Groups["name"].Value : null, issue.Count),
+                (Name: CalledName().Match(issue.Message) is { Success: true } called ? called.Groups["name"].Value : null, issue.Count),
+            })
+            .Where(item => item.Name is { Length: > 0 }).GroupBy(item => item.Name!).OrderByDescending(group => group.Sum(item => item.Count))
+            .Select(group => group.Key).Take(max).ToList();
+
     /// <summary>Compact text for the model. The numbers are exact; the model must not invent any.</summary>
     public static string ToPrompt(ZomboidLogReport report, int maxMods = 8, int maxIssues = 3)
     {

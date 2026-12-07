@@ -230,6 +230,7 @@ try
     builder.Services.AddSingleton<PanelSettings>();
     builder.Services.AddSingleton<DatabaseHostClient>();
     builder.Services.AddSingleton<ServerPanel.API.Services.Assistant.ZomboidLogReader>();
+    builder.Services.AddSingleton<ServerPanel.API.Services.Assistant.UmbrellaIndex>();
     if (!builder.Environment.IsEnvironment("Testing")) builder.Services.AddHostedService<AuditRetentionWorker>();
     builder.Services.AddScoped<IAuthService, AuthService>();
     builder.Services.AddScoped<IServerService, ServerService>();
