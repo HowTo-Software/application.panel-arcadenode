@@ -190,8 +190,12 @@ public class ServersController : ControllerBase
     [ProducesResponseType(typeof(ServerDto), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(404)]
-    public async Task<IActionResult> Reconfigure(Guid id, [FromBody] ReconfigureServerRequest request)
+    public async Task<IActionResult> Reconfigure(Guid id, [FromBody] ReconfigureServerRequest request,
+        [FromServices] IServiceScopeFactory scopes, CancellationToken token)
     {
+        // The same lock as power and file changes: nobody can start the server while its container is being swapped.
+        await using var lockScope = scopes.CreateAsyncScope();
+        await using var lease = await lockScope.ServiceProvider.GetRequiredService<ServerOperationGate>().AcquireAsync(id, token);
         try
         {
             var updated = await _serverService.ReconfigureServerAsync(id, request);

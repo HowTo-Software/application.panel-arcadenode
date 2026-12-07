@@ -32,6 +32,7 @@ import { ServerSchedules } from '@/components/ServerSchedules'
 import { ServerActivity } from '@/components/ServerActivity'
 import { ServerLogReport } from '@/components/ServerLogReport'
 import { ServerAssistant } from '@/components/ServerAssistant'
+import { ServerReinstall } from '@/components/ServerReinstall'
 import { ServerResourcesPanel } from '@/components/ServerResourcesPanel'
 import { ServerMods } from '@/components/ServerMods'
 import { ServerMinecraftMods } from '@/components/ServerMinecraftMods'
@@ -633,6 +634,7 @@ export default function ServerDetail() {
             <>
               <ServerSettings key={server.id} server={server} />
               {isAdmin && <ServerResourcesPanel key={`res-${server.id}`} server={server} />}
+              {(isAdmin || user?.id === server.ownerId) && <ServerReinstall key={`re-${server.id}`} server={server} />}
             </>
           )}
           {accessibleTabs.files && (tab === 'files' || openedFileServer === server.id) && (

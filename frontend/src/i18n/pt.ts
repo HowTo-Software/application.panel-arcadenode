@@ -218,4 +218,6 @@ export const pt: Record<string, string> = {
   "The log analysis is only available for Project Zomboid servers.": "A análise de logs só está disponível para servidores Project Zomboid.",
   "No DebugLog was found for this server.": "Nenhum DebugLog foi encontrado para este servidor.",
   "The log file could not be read.": "Não foi possível ler o arquivo de log.",
+  "Type the server name to confirm deleting its files.": "Digite o nome do servidor para confirmar a exclusão dos arquivos.",
+  "The container was recreated but the files could not be fully deleted.": "O container foi recriado, mas os arquivos não puderam ser apagados por completo.",
 }

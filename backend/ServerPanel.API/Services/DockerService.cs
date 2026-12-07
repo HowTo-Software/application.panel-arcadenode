@@ -92,6 +92,8 @@ public sealed class DockerService(PanelDbContext db, IDockerClientFactory client
         return created.ID;
     }
 
+    // The caller must hold the server's ServerOperationGate lock for the whole sequence (begin, save, commit or rollback);
+    // these methods do not take it themselves, so they can be called from code that already holds it.
     // Recreating a container (new limits, ports or variables) keeps the data volume and the old container until the
     // database confirms the swap, so a failure at any step can put the previous container back.
     private static string PreviousName(Guid serverId) => $"arcadenode-{serverId:N}-previous";
@@ -104,7 +106,6 @@ public sealed class DockerService(PanelDbContext db, IDockerClientFactory client
         var node = await db.Nodes.AsNoTracking().SingleAsync(n => n.Id == server.NodeId);
         var client = clients.GetClient(node.DockerEndpoint);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-        await using var operation = await operations.AcquireAsync(server.Id, timeout.Token);
         var current = $"arcadenode-{server.Id:N}";
         var previous = PreviousName(server.Id);
         var storedId = await db.Servers.AsNoTracking().Where(s => s.Id == server.Id).Select(s => s.ContainerId).SingleAsync(timeout.Token);
@@ -146,7 +147,6 @@ public sealed class DockerService(PanelDbContext db, IDockerClientFactory client
         var node = await db.Nodes.AsNoTracking().SingleAsync(n => n.Id == server.NodeId);
         var client = clients.GetClient(node.DockerEndpoint);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-        await using var operation = await operations.AcquireAsync(server.Id, timeout.Token);
         var created = await TryInspectAsync(client, newContainerId, timeout.Token);
         if (created is not null && MatchesContainerLabels(server.Id, server.NodeId, server.OwnerId, created.Config?.Labels))
             await client.Containers.RemoveContainerAsync(created.ID, new ContainerRemoveParameters { Force = false, RemoveVolumes = false }, timeout.Token);
@@ -161,7 +161,6 @@ public sealed class DockerService(PanelDbContext db, IDockerClientFactory client
         var node = await db.Nodes.AsNoTracking().SingleAsync(n => n.Id == server.NodeId);
         var client = clients.GetClient(node.DockerEndpoint);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await using var operation = await operations.AcquireAsync(server.Id, timeout.Token);
         try
         {
             if (await TryInspectAsync(client, PreviousName(server.Id), timeout.Token) is { } previous &&
