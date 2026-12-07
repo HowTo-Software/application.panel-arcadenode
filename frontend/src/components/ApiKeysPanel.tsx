@@ -16,6 +16,7 @@ const resourceLabels: Record<string, string> = {
   eggs: msg('Eggs e categorias'),
   migrations: msg('Migrações'),
   audit: msg('Auditoria'),
+  provisioning: msg('Provisionamento (pedidos de servidores)'),
 }
 
 const expirations: { days: number | null; label: string }[] = [

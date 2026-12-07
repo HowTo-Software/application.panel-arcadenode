@@ -225,4 +225,13 @@ export const pt: Record<string, string> = {
   "No database host is configured on this panel.": "Nenhum servidor de banco de dados está configurado neste painel.",
   "The server's databases could not be deleted on the database host. Try again.": "Os bancos de dados do servidor não puderam ser excluídos no host. Tente de novo.",
   "The host reservation cannot be larger than the node's total.": "A reserva da máquina não pode ser maior que o total do nó.",
+  "The plan code uses lowercase letters, digits and hyphens (2 to 64 characters).": "O código do plano usa letras minúsculas, números e hífens (2 a 64 caracteres).",
+  "Choose exactly one of egg and cartridge.": "Escolha exatamente um entre egg e cartucho.",
+  "The egg does not exist.": "O egg não existe.",
+  "The cartridge does not exist.": "O cartucho não existe.",
+  "Variables must be simple values.": "As variáveis devem ser valores simples.",
+  "A node in the list does not exist.": "Um node da lista não existe.",
+  "A plan with this code already exists.": "Já existe um plano com este código.",
+  "You have reached the limit of plans.": "Você atingiu o limite de planos.",
+  "Servers were created from this plan. Turn it off instead of deleting it.": "Há servidores criados a partir deste plano. Desative-o em vez de apagar.",
 }

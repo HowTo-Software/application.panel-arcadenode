@@ -18,6 +18,7 @@ const Migrations = lazy(() => import('@/pages/admin/Migrations'))
 const DeployWizard = lazy(() => import('@/pages/admin/DeployWizard'))
 const ApiKeys = lazy(() => import('@/pages/admin/ApiKeys'))
 const PanelSettings = lazy(() => import('@/pages/admin/PanelSettings'))
+const ProvisioningPlans = lazy(() => import('@/pages/admin/ProvisioningPlans'))
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
@@ -122,6 +123,16 @@ function App() {
             <SuperAdminRoute>
               <Suspense fallback={<p role="status">{t('Carregando…')}</p>}>
                 <PanelSettings />
+              </Suspense>
+            </SuperAdminRoute>
+          }
+        />
+        <Route
+          path="admin/plans"
+          element={
+            <SuperAdminRoute>
+              <Suspense fallback={<p role="status">{t('Carregando…')}</p>}>
+                <ProvisioningPlans />
               </Suspense>
             </SuperAdminRoute>
           }
