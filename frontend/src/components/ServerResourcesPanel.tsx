@@ -13,8 +13,7 @@ const toText = (values: Record<string, string>) => Object.entries(values).map(([
 /** One KEY=VALUE per line. Returns null when a line is not in that form. */
 const parseEnvironment = (text: string): Record<string, string> | null => {
   const result: Record<string, string> = {}
-  for (const line of text.split(/?
-/)) {
+  for (const line of text.split(lineBreak)) {
     if (!line.trim()) continue
     const at = line.indexOf('=')
     if (at < 1 || !/^[A-Za-z0-9_]+$/.test(line.slice(0, at).trim())) return null
