@@ -855,6 +855,44 @@ namespace ServerPanel.API.Migrations
                     b.ToTable("ScheduleTasks");
                 });
 
+            modelBuilder.Entity("ServerPanel.API.Models.ServerDatabase", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DatabaseName")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("nvarchar(48)");
+
+                    b.Property<DateTime?>("PasswordChangedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("ServerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DatabaseName")
+                        .IsUnique();
+
+                    b.HasIndex("ServerId");
+
+                    b.HasIndex("Username")
+                        .IsUnique();
+
+                    b.ToTable("ServerDatabases");
+                });
+
             modelBuilder.Entity("ServerPanel.API.Models.ServerMember", b =>
                 {
                     b.Property<Guid>("ServerId")
@@ -1103,6 +1141,17 @@ namespace ServerPanel.API.Migrations
                         .IsRequired();
 
                     b.Navigation("Schedule");
+                });
+
+            modelBuilder.Entity("ServerPanel.API.Models.ServerDatabase", b =>
+                {
+                    b.HasOne("ServerPanel.API.Models.GameServer", "Server")
+                        .WithMany()
+                        .HasForeignKey("ServerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Server");
                 });
 
             modelBuilder.Entity("ServerPanel.API.Models.ServerMember", b =>

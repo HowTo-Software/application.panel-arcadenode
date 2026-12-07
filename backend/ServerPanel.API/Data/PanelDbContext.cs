@@ -25,6 +25,7 @@ public class PanelDbContext : DbContext
     public DbSet<InviteCode> InviteCodes { get; set; }
     public DbSet<AuditLog> AuditLogs { get; set; }
     public DbSet<PanelSetting> PanelSettings { get; set; }
+    public DbSet<ServerDatabase> ServerDatabases { get; set; }
     public DbSet<AuthSession> AuthSessions { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -179,6 +180,14 @@ public class PanelDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => e.CreatedByUserId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ServerDatabase>(entity =>
+        {
+            entity.HasIndex(d => d.DatabaseName).IsUnique();
+            entity.HasIndex(d => d.Username).IsUnique();
+            entity.HasIndex(d => d.ServerId);
+            entity.HasOne(d => d.Server).WithMany().HasForeignKey(d => d.ServerId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // AuditLog configuration

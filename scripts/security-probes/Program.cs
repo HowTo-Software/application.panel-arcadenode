@@ -3161,6 +3161,20 @@ public static class Runner
                 using var wrongName = await owner.PostAsJsonAsync(path, new { wipeData = true, confirm = "not the name" });
                 Assert(wrongName.StatusCode == HttpStatusCode.BadRequest, "A wrong confirmation wiped the files");
             });
+            await Check("Server databases belong to the owner, need a configured host and never expose a stored password", async () =>
+            {
+                var path = $"/api/servers/{fixture.ServerId}/databases";
+                using var foreign = await other.GetAsync(path);
+                Assert(foreign.StatusCode == HttpStatusCode.Forbidden, "A foreign account listed server databases");
+                using var foreignCreate = await other.PostAsync(path, null);
+                Assert(foreignCreate.StatusCode == HttpStatusCode.Forbidden, "A foreign account created a server database");
+                var listing = await owner.GetStringAsync(path);
+                Assert(listing.Contains("\"configured\":false") && !listing.Contains("assword"), "The listing exposed a password or hid that no host is configured");
+                using var create = await owner.PostAsync(path, null);
+                Assert(create.StatusCode == HttpStatusCode.ServiceUnavailable, "A database was created without a database host");
+                using var rotate = await owner.PostAsync($"{path}/{Guid.NewGuid()}/rotate-password", null);
+                Assert(rotate.StatusCode == HttpStatusCode.ServiceUnavailable, "A password was rotated without a database host");
+            });
             await Check("Changing a password revokes the old JWT immediately", async () =>
             {
                 var response = await owner.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = Password, newPassword = "NewSynthetic456!" });

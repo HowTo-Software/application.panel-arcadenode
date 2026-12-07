@@ -22,8 +22,9 @@ public class ServerService : IServerService
         PanelDbContext context, 
         IDockerService dockerService,
         ICartridgeService cartridgeService,
-        ILogger<ServerService> logger, DockerEnrollment enrollment, EggRuntimeProfiles eggRuntimes)
+        ILogger<ServerService> logger, DockerEnrollment enrollment, EggRuntimeProfiles eggRuntimes, DatabaseHostClient? databaseHost = null)
     {
+        _databaseHost = databaseHost;
         _context = context;
         _dockerService = dockerService;
         _cartridgeService = cartridgeService;
@@ -31,6 +32,8 @@ public class ServerService : IServerService
         _enrollment = enrollment;
         _eggRuntimes = eggRuntimes;
     }
+
+    private readonly DatabaseHostClient? _databaseHost;
 
     private static string GenerateServerIdentifier() => Guid.NewGuid().ToString("N")[..8];
 
@@ -334,6 +337,21 @@ public class ServerService : IServerService
         if (!string.IsNullOrEmpty(server.ContainerId))
         {
             await _dockerService.RemoveContainerAsync(server.Id);
+        }
+
+        // The databases live on another host, so the cascade in the panel database does not remove them.
+        var databases = await _context.ServerDatabases.Where(d => d.ServerId == server.Id).ToListAsync();
+        if (databases.Count > 0)
+        {
+            if (_databaseHost is { IsConfigured: true })
+            {
+                try { foreach (var database in databases) await _databaseHost.DropAsync(database.DatabaseName, database.Username, CancellationToken.None); }
+                catch (Exception error) when (error is MySqlConnector.MySqlException or TimeoutException)
+                {
+                    throw new ValidationException("The server's databases could not be deleted on the database host. Try again.");
+                }
+            }
+            else _logger.LogWarning("Server {ServerId} was deleted while the database host is not configured; its databases were left on the host.", server.Id);
         }
 
         var node = await _context.Nodes.FindAsync(server.NodeId);

@@ -220,4 +220,8 @@ export const pt: Record<string, string> = {
   "The log file could not be read.": "Não foi possível ler o arquivo de log.",
   "Type the server name to confirm deleting its files.": "Digite o nome do servidor para confirmar a exclusão dos arquivos.",
   "The container was recreated but the files could not be fully deleted.": "O container foi recriado, mas os arquivos não puderam ser apagados por completo.",
+  "This server reached its database limit.": "Este servidor atingiu o limite de bancos de dados.",
+  "The database host refused the request.": "O servidor de banco de dados recusou o pedido.",
+  "No database host is configured on this panel.": "Nenhum servidor de banco de dados está configurado neste painel.",
+  "The server's databases could not be deleted on the database host. Try again.": "Os bancos de dados do servidor não puderam ser excluídos no host. Tente de novo.",
 }
