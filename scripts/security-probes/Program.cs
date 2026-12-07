@@ -3167,6 +3167,56 @@ public static class Runner
                 finally { Directory.Delete(dir, true); }
                 return Task.CompletedTask;
             });
+            await Check("The Umbrella updater installs a new commit in one step, ignores unsafe zip entries and keeps the old version when the download fails", async () =>
+            {
+                var dir = Path.Combine(Path.GetTempPath(), "umbrella-update-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    var shaOne = new string('a', 40);
+                    var shaTwo = new string('b', 40);
+                    var current = shaOne;
+                    var broken = false;
+                    byte[] BuildZip(string marker)
+                    {
+                        using var memory = new MemoryStream();
+                        using (var zip = new System.IO.Compression.ZipArchive(memory, System.IO.Compression.ZipArchiveMode.Create, true))
+                        {
+                            void Add(string name, string text) { using var writer = new StreamWriter(zip.CreateEntry(name).Open()); writer.Write(text); }
+                            Add("Umbrella-x/library/lua/Good.lua", $"---@class ProbeGood{marker}" + Environment.NewLine + $"function ProbeGood{marker}:ping() end" + Environment.NewLine);
+                            Add("Umbrella-x/library/../../escape.lua", "evil");
+                            Add("Umbrella-x/README.md", "not a stub");
+                            Add("Umbrella-x/library/notes.txt", "not lua");
+                        }
+                        return memory.ToArray();
+                    }
+                    var handler = new ProbeHandler(request =>
+                    {
+                        var url = request.RequestUri!.ToString();
+                        if (broken && url.Contains("codeload", StringComparison.Ordinal)) return new HttpResponseMessage(System.Net.HttpStatusCode.BadGateway);
+                        if (url.Contains("api.github.com", StringComparison.Ordinal)) return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(current) };
+                        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(BuildZip(url.EndsWith(shaOne, StringComparison.Ordinal) ? "One" : "Two")) };
+                    });
+                    using var client = new HttpClient(handler);
+                    var settings = new Dictionary<string, string?> { ["Umbrella:Path"] = dir };
+                    var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+                    var index = new ServerPanel.API.Services.Assistant.UmbrellaIndex(config, Microsoft.Extensions.Logging.Abstractions.NullLogger<ServerPanel.API.Services.Assistant.UmbrellaIndex>.Instance);
+                    Assert(await ServerPanel.API.Services.Assistant.UmbrellaUpdater.UpdateAsync(client, dir, "PZ-Umbrella/Umbrella", "main", CancellationToken.None), "The first version was not installed");
+                    Assert(index.Version == shaOne && index.Describe(["ping"]).Contains("ProbeGoodOne", StringComparison.Ordinal), "The index did not read the installed version");
+                    Assert(!File.Exists(Path.Combine(dir, "escape.lua")) && !File.Exists(Path.Combine(Path.GetDirectoryName(dir)!, "escape.lua")), "A zip entry escaped the folder");
+                    Assert(!File.Exists(Path.Combine(dir, "versions", shaOne, "library", "notes.txt")), "A non-Lua file was extracted");
+                    Assert(!await ServerPanel.API.Services.Assistant.UmbrellaUpdater.UpdateAsync(client, dir, "PZ-Umbrella/Umbrella", "main", CancellationToken.None), "An unchanged commit was installed again");
+                    current = shaTwo; broken = true;
+                    var failed = false;
+                    try { await ServerPanel.API.Services.Assistant.UmbrellaUpdater.UpdateAsync(client, dir, "PZ-Umbrella/Umbrella", "main", CancellationToken.None); } catch (HttpRequestException) { failed = true; }
+                    index.Invalidate();
+                    Assert(failed && index.Version == shaOne && Directory.GetDirectories(Path.Combine(dir, "versions")).Length == 1, "A failed download changed the version in use or left files behind");
+                    broken = false;
+                    Assert(await ServerPanel.API.Services.Assistant.UmbrellaUpdater.UpdateAsync(client, dir, "PZ-Umbrella/Umbrella", "main", CancellationToken.None), "The new commit was not installed");
+                    index.Invalidate();
+                    Assert(index.Version == shaTwo && index.Describe(["ping"]).Contains("ProbeGoodTwo", StringComparison.Ordinal), "The index did not switch to the new version");
+                }
+                finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+            });
             await Check("Server activity shows changes to the owner and administrators only, and hides addresses from the owner", async () =>
             {
                 var rename = await owner.PutAsJsonAsync($"/api/servers/{fixture.ServerId}", new { name = "Activity probe", description = "x" });
@@ -3376,4 +3426,10 @@ public static class Runner
         try { action(); } catch (T) { return; }
         throw new InvalidOperationException($"Expected {typeof(T).Name}");
     }
+}
+
+
+internal sealed class ProbeHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(respond(request));
 }

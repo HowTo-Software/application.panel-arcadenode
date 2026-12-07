@@ -27,6 +27,39 @@ public sealed partial class UmbrellaIndex(IConfiguration configuration, ILogger<
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(configuration["Umbrella:Path"]);
 
+    /// <summary>The folder to read. When the updater manages the folder, <c>current.txt</c> names the version to use.</summary>
+    internal static string ResolveRoot(string root)
+    {
+        try
+        {
+            var pointer = Path.Combine(root, UmbrellaUpdater.PointerFile);
+            if (File.Exists(pointer))
+            {
+                var version = File.ReadAllText(pointer).Trim();
+                var folder = Path.Combine(root, UmbrellaUpdater.VersionsFolder, version);
+                if (UmbrellaUpdater.IsSha(version) && Directory.Exists(folder)) return folder;
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return root;
+    }
+
+    /// <summary>The commit of the stubs in use, when the updater manages them.</summary>
+    public string? Version
+    {
+        get
+        {
+            var root = configuration["Umbrella:Path"];
+            if (string.IsNullOrWhiteSpace(root)) return null;
+            var resolved = ResolveRoot(root);
+            return resolved == root ? null : Path.GetFileName(resolved);
+        }
+    }
+
+    /// <summary>Forgets what was read, so the next lookup reads the folder again (used after an update).</summary>
+    public void Invalidate() { lock (_gate) { _symbols = null; } }
+
     private static void Add(Dictionary<string, List<UmbrellaSymbol>> index, UmbrellaSymbol symbol)
     {
         if (!index.TryGetValue(symbol.Name, out var list)) index[symbol.Name] = list = [];
@@ -41,6 +74,7 @@ public sealed partial class UmbrellaIndex(IConfiguration configuration, ILogger<
             if (_symbols is not null && DateTime.UtcNow - _loadedAt < TimeSpan.FromHours(1)) return _symbols;
             var index = new Dictionary<string, List<UmbrellaSymbol>>(StringComparer.Ordinal);
             var root = configuration["Umbrella:Path"];
+            if (!string.IsNullOrWhiteSpace(root) && Directory.Exists(root)) root = ResolveRoot(root);
             if (!string.IsNullOrWhiteSpace(root) && Directory.Exists(root))
             {
                 var count = 0;

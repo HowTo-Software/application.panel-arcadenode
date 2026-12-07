@@ -231,6 +231,10 @@ try
     builder.Services.AddSingleton<DatabaseHostClient>();
     builder.Services.AddSingleton<ServerPanel.API.Services.Assistant.ZomboidLogReader>();
     builder.Services.AddSingleton<ServerPanel.API.Services.Assistant.UmbrellaIndex>();
+    builder.Services.AddHttpClient("Umbrella", client => { client.DefaultRequestHeaders.UserAgent.ParseAdd("ArcadeNode-Panel"); client.Timeout = TimeSpan.FromMinutes(3); })
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(10) });
+    builder.Services.AddSingleton<ServerPanel.API.Services.Assistant.UmbrellaUpdater>();
+    if (!builder.Environment.IsEnvironment("Testing")) builder.Services.AddHostedService(sp => sp.GetRequiredService<ServerPanel.API.Services.Assistant.UmbrellaUpdater>());
     if (!builder.Environment.IsEnvironment("Testing")) builder.Services.AddHostedService<AuditRetentionWorker>();
     builder.Services.AddScoped<IAuthService, AuthService>();
     builder.Services.AddScoped<IServerService, ServerService>();
