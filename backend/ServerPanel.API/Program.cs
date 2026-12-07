@@ -255,6 +255,7 @@ try
             AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(5)
         });
     builder.Services.AddSingleton<ServerPanel.API.Services.Mods.SteamWorkshopClient>();
+    builder.Services.AddSingleton<ServerPanel.API.Services.Mods.ZomboidInstalledMods>();
     builder.Services.AddHttpClient("SteamWorkshop", client => client.BaseAddress = new Uri("https://api.steampowered.com"))
         .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
         {

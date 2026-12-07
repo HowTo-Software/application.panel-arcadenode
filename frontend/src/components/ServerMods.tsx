@@ -36,6 +36,17 @@ interface Collection {
   unavailableIds: string[]
 }
 
+interface InstalledMod { workshopId: string; modId: string; name: string | null; require: string[] }
+interface InstalledState { items: InstalledMod[]; missingRequirements: { mod: string; requires: string }[] }
+interface LogMod { mod: string; occurrences: number; recommendation: 'check_dependencies' | 'update_or_remove' | 'investigate'; modId: string | null; workshopId: string | null }
+interface LogState { file: string; mods: LogMod[] }
+
+const adviceLabel: Record<LogMod['recommendation'], string> = {
+  check_dependencies: msg('Arquivos não encontrados: confira se as dependências deste mod estão instaladas.'),
+  update_or_remove: msg('Erros em excesso: atualize o mod ou considere removê-lo.'),
+  investigate: msg('Poucos erros: observe e investigue antes de remover.'),
+}
+
 const sourceLabel: Record<WorkshopItem['modIdSource'], string> = {
   steam_metadata: msg('Detectado nos metadados da Steam'),
   workshop_description: msg('Detectado na descrição da Workshop'),
@@ -83,6 +94,20 @@ export function ServerMods({ server }: { server: Server }) {
     if (!details.data) return
     setKnown((current) => ({ ...current, ...Object.fromEntries(details.data.map((item) => [item.workshopId, item])) }))
   }, [details.data])
+
+  const installed = useQuery({
+    queryKey: ['mods-installed', server.id],
+    enabled: !!state.data?.configFound,
+    retry: false,
+    staleTime: 5 * 60_000,
+    queryFn: async () => (await api.get<InstalledState>(`${base}/installed`)).data,
+  })
+  const logAdvice = useQuery({
+    queryKey: ['mods-log-advice', server.id],
+    enabled: false,
+    retry: false,
+    queryFn: async () => (await api.get<LogState>(`/servers/${server.id}/assistant/log-report`)).data,
+  })
 
   const canEdit = state.data?.canEdit === true
   const dirty = !!state.data?.configFound && (!sameList(workshopIds, state.data.workshopIds ?? []) || !sameList(modIds, state.data.modIds ?? []))
@@ -135,6 +160,17 @@ export function ServerMods({ server }: { server: Server }) {
     setModIds((current) => current.filter((mod) => !mine.includes(mod) || others.has(mod)))
   }
 
+  /** Takes a mod out of the draft (it is only saved when the owner saves), and its Workshop item when nothing else of it stays. */
+  function removeFromLog(mod: LogMod) {
+    if (!mod.modId) return
+    if (!window.confirm(t('Remover "{mod}" da lista de mods? A alteração só vale depois de salvar, com o servidor parado.', { mod: mod.mod }))) return
+    setNotice('')
+    const remaining = modIds.filter((value) => value !== mod.modId)
+    setModIds(remaining)
+    const siblings = (installed.data?.items ?? []).filter((item) => item.workshopId === mod.workshopId).map((item) => item.modId)
+    if (mod.workshopId && !siblings.some((id) => remaining.includes(id))) setWorkshopIds((current) => current.filter((value) => value !== mod.workshopId))
+  }
+
   function move(index: number, direction: -1 | 1) {
     setModIds((current) => {
       const target = index + direction
@@ -184,6 +220,37 @@ export function ServerMods({ server }: { server: Server }) {
         </p>}
         {notice && !dirty && <p role="status" className="mt-3 text-sm text-emerald-300">{notice}</p>}
         {save.isError && <p role="alert" className="mt-3 text-sm text-red-400">{messageOf(save.error, t('Não foi possível salvar os mods.'))}</p>}
+      </section>
+
+      <section className="rounded-xl border border-panel-border bg-panel-card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="font-medium">{t('Recomendações pelo log')}</h4>
+          <button className="button button-secondary" disabled={logAdvice.isFetching} onClick={() => void logAdvice.refetch()}>
+            {logAdvice.isFetching ? t('Analisando…') : t('Analisar o log mais recente')}
+          </button>
+        </div>
+        {logAdvice.isError && <p role="alert" className="mt-2 text-sm text-red-400">{messageOf(logAdvice.error, t('Não foi possível analisar o log.'))}</p>}
+        {logAdvice.data && logAdvice.data.mods.length === 0 && <p className="mt-2 text-sm text-emerald-300">{t('Nenhum mod com erros Lua neste log.')}</p>}
+        {logAdvice.data && logAdvice.data.mods.length > 0 && (
+          <ul className="mt-3 space-y-2">
+            {logAdvice.data.mods.map((mod) => (
+              <li key={mod.mod} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-panel-border p-3 text-sm">
+                <span className="min-w-0">
+                  <span className="block font-medium">{mod.mod} <span className="text-gray-400">· {t('{count} ocorrências', { count: formatNumber(mod.occurrences) })}</span></span>
+                  <span className="text-xs text-amber-300">{t(adviceLabel[mod.recommendation])}</span>
+                </span>
+                {mod.modId && modIds.includes(mod.modId)
+                  ? <button className="button button-secondary" disabled={!canEdit} title={canEdit ? undefined : t('Pare o servidor para alterar os mods.')} onClick={() => removeFromLog(mod)}>{t('Remover da lista')}</button>
+                  : <span className="text-xs text-gray-400">{mod.modId ? t('Já fora da lista') : t('Mod ID não encontrado nos arquivos do servidor')}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {(installed.data?.missingRequirements.length ?? 0) > 0 && (
+          <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+            {t('Dependências ausentes nos arquivos do servidor:')}{' '}{installed.data!.missingRequirements.map((item) => `${item.mod} → ${item.requires}`).join(', ')}.
+          </p>
+        )}
       </section>
 
       <section className="rounded-xl border border-panel-border bg-panel-card p-5">

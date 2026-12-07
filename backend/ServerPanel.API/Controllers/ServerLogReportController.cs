@@ -20,7 +20,8 @@ namespace ServerPanel.API.Controllers;
 [Authorize]
 [ApiKeyAccess(ApiResources.Servers, personal: true)]
 [Route("api/servers/{serverId:guid}/assistant/log-report")]
-public sealed class ServerLogReportController(PanelDbContext db, NodeFileClient nodes, ZomboidLogReader reader) : ControllerBase
+public sealed class ServerLogReportController(PanelDbContext db, NodeFileClient nodes, ZomboidLogReader reader,
+    ServerPanel.API.Services.Mods.ZomboidInstalledMods installed) : ControllerBase
 {
     private sealed record Target(Guid NodeId, Guid OwnerId, bool IsSuspended, string DockerImage, string? EggName);
 
@@ -45,6 +46,10 @@ public sealed class ServerLogReportController(PanelDbContext db, NodeFileClient 
             if (read.Report is null)
                 return StatusCode(StatusCodes.Status502BadGateway, new { message = "The log file could not be read." });
             var report = read.Report;
+            // The log names a mod by the name in its mod.info; tie it back to the Mod ID the server.ini needs (best effort).
+            IReadOnlyList<ServerPanel.API.Services.Mods.InstalledMod> known = [];
+            try { known = await installed.ReadAsync(target.NodeId, serverId, token); }
+            catch (Exception error) when (error is HttpRequestException or JsonException) { }
             return Ok(new
             {
                 file = read.File,
@@ -53,6 +58,8 @@ public sealed class ServerLogReportController(PanelDbContext db, NodeFileClient 
                 mods = report.Mods.Select(mod => new
                 {
                     mod.Mod, mod.Occurrences, recommendation = ZomboidLogAnalyzer.Recommend(mod),
+                    modId = known.FirstOrDefault(item => string.Equals(item.Name, mod.Mod, StringComparison.OrdinalIgnoreCase) || string.Equals(item.ModId, mod.Mod, StringComparison.OrdinalIgnoreCase))?.ModId,
+                    workshopId = known.FirstOrDefault(item => string.Equals(item.Name, mod.Mod, StringComparison.OrdinalIgnoreCase) || string.Equals(item.ModId, mod.Mod, StringComparison.OrdinalIgnoreCase))?.WorkshopId,
                     issues = mod.Issues.Take(5).Select(issue => new
                     {
                         kind = issue.Kind.ToString(), issue.Message, issue.File, issue.Line, issue.Function, issue.Count,

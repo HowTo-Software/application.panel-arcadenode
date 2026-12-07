@@ -1031,4 +1031,11 @@ export const en: Record<string, string> = {
   "Reservado para o próprio sistema da máquina: não é oferecido aos servidores.": "Kept for the machine's own system: not offered to servers.",
   "Reserva da máquina": "Machine reservation",
   "Incluir a análise dos erros de mods no log": "Include the analysis of mod errors in the log",
+  "Recomendações pelo log": "Recommendations from the log",
+  "Remover \"{mod}\" da lista de mods? A alteração só vale depois de salvar, com o servidor parado.": "Remove \"{mod}\" from the mod list? The change only takes effect after saving, with the server stopped.",
+  "Remover da lista": "Remove from list",
+  "Já fora da lista": "Already out of the list",
+  "Mod ID não encontrado nos arquivos do servidor": "Mod ID not found in the server files",
+  "Dependências ausentes nos arquivos do servidor:": "Dependencies missing from the server files:",
+  "Pare o servidor para alterar os mods.": "Stop the server to change the mods.",
 }

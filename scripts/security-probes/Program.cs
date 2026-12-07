@@ -3217,6 +3217,15 @@ public static class Runner
                 }
                 finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
             });
+            await Check("mod.info details give the id, the name and the requirements, and refuse files without a valid id", () =>
+            {
+                var text = string.Join(Environment.NewLine, "name=Example Mod", "id=ExampleMod", "require=LibA, LibB", "description=x");
+                var info = ServerPanel.API.Services.Mods.ZomboidModIds.ParseModInfoDetails(System.Text.Encoding.UTF8.GetBytes(text));
+                Assert(info is not null && info.Id == "ExampleMod" && info.Name == "Example Mod" && info.Require.SequenceEqual(["LibA", "LibB"]), "mod.info was not read");
+                Assert(ServerPanel.API.Services.Mods.ZomboidModIds.ParseModInfoDetails(System.Text.Encoding.UTF8.GetBytes("name=No id here")) is null, "A file without an id was accepted");
+                Assert(ServerPanel.API.Services.Mods.ZomboidModIds.ParseModInfoDetails(System.Text.Encoding.UTF8.GetBytes("id=Bad;Id")) is null, "An id with a semicolon was accepted");
+                return Task.CompletedTask;
+            });
             await Check("Server activity shows changes to the owner and administrators only, and hides addresses from the owner", async () =>
             {
                 var rename = await owner.PutAsJsonAsync($"/api/servers/{fixture.ServerId}", new { name = "Activity probe", description = "x" });
