@@ -7,6 +7,7 @@ using ServerPanel.API.Data;
 using ServerPanel.API.DTOs;
 using ServerPanel.API.Models;
 using ServerPanel.API.Services;
+using ServerPanel.API.Security.ApiKeys;
 
 namespace ServerPanel.API.Controllers;
 
@@ -35,6 +36,7 @@ public class AdminController : ControllerBase
     /// <summary>
     /// Get dashboard statistics
     /// </summary>
+    [ApiKeyAccess(ApiResources.Servers, personal: false)]
     [HttpGet("dashboard")]
     [ProducesResponseType(typeof(DashboardStats), 200)]
     public async Task<IActionResult> GetDashboardStats()
@@ -56,6 +58,7 @@ public class AdminController : ControllerBase
     /// <summary>
     /// Get all users
     /// </summary>
+    [ApiKeyAccess(ApiResources.Users, personal: false)]
     [HttpGet("users")]
     [ProducesResponseType(typeof(IEnumerable<UserDto>), 200)]
     public async Task<IActionResult> GetAllUsers([FromQuery] int? page = null, [FromQuery] int? pageSize = null)
@@ -70,6 +73,7 @@ public class AdminController : ControllerBase
     /// <summary>
     /// Get user by ID
     /// </summary>
+    [ApiKeyAccess(ApiResources.Users, personal: false)]
     [HttpGet("users/{id:guid}")]
     [ProducesResponseType(typeof(UserDto), 200)]
     [ProducesResponseType(404)]
@@ -84,6 +88,7 @@ public class AdminController : ControllerBase
     /// <summary>
     /// Delete user
     /// </summary>
+    [ApiKeyAccess(ApiResources.Users, personal: false)]
     [HttpDelete("users/{id:guid}")]
     [Authorize(Roles = "SuperAdmin")]
     [ProducesResponseType(204)]
@@ -106,6 +111,7 @@ public class AdminController : ControllerBase
     /// <summary>
     /// Get all nests (categories)
     /// </summary>
+    [ApiKeyAccess(ApiResources.Eggs, personal: false)]
     [HttpGet("nests")]
     [ProducesResponseType(typeof(IEnumerable<NestDto>), 200)]
     public async Task<IActionResult> GetNests(int? page = null, int? pageSize = null)
@@ -134,6 +140,7 @@ public class AdminController : ControllerBase
     /// <summary>
     /// Get eggs for a nest
     /// </summary>
+    [ApiKeyAccess(ApiResources.Eggs, personal: false)]
     [HttpGet("nests/{nestId:guid}/eggs")]
     [ProducesResponseType(typeof(IEnumerable<EggDto>), 200)]
     public async Task<IActionResult> GetEggs(Guid nestId, int? page = null, int? pageSize = null)
@@ -166,6 +173,7 @@ public class AdminController : ControllerBase
     /// <summary>
     /// Get all eggs
     /// </summary>
+    [ApiKeyAccess(ApiResources.Eggs, personal: false)]
     [HttpGet("eggs")]
     [ProducesResponseType(typeof(IEnumerable<EggDto>), 200)]
     public async Task<IActionResult> GetAllEggs(int? page = null, int? pageSize = null)
@@ -200,6 +208,7 @@ public class AdminController : ControllerBase
     /// <summary>
     /// Get audit logs (most recent first), paginated. Optional filters by user and method.
     /// </summary>
+    [ApiKeyAccess(ApiResources.Audit, personal: false)]
     [HttpGet("audit-logs")]
     [ProducesResponseType(typeof(PagedResult<AuditLogDto>), 200)]
     public async Task<IActionResult> GetAuditLogs(
@@ -250,6 +259,7 @@ public class AdminController : ControllerBase
     /// <summary>
     /// List all invite codes
     /// </summary>
+    [ApiKeyAccess(ApiResources.Users, personal: false)]
     [HttpGet("invites")]
     [ProducesResponseType(typeof(IEnumerable<InviteCodeDto>), 200)]
     public async Task<IActionResult> GetInviteCodes(int? page = null, int? pageSize = null)
@@ -280,6 +290,7 @@ public class AdminController : ControllerBase
     /// <summary>
     /// Create a new invite code
     /// </summary>
+    [ApiKeyAccess(ApiResources.Users, personal: false)]
     [HttpPost("invites")]
     [ProducesResponseType(typeof(InviteCodeDto), 201)]
     public async Task<IActionResult> CreateInviteCode([FromBody] CreateInviteCodeRequest request)
@@ -322,6 +333,7 @@ public class AdminController : ControllerBase
     /// <summary>
     /// Revoke an invite code
     /// </summary>
+    [ApiKeyAccess(ApiResources.Users, personal: false)]
     [HttpDelete("invites/{id:guid}")]
     [ProducesResponseType(204)]
     [ProducesResponseType(404)]

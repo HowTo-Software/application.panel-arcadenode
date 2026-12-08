@@ -331,6 +331,138 @@ public static class Runner
                     return JsonDocument.Parse("{\"Runtime\":" + system[begin..(end < 0 ? system.Length : end)] + "}");
                 }
             });
+            // Each call comes from its own address so the per-IP limiters (key management is rate limited) never
+            // interfere, and so the IP allow-list can be tested from inside and outside its range.
+            var callCounter = 0;
+            async Task<(HttpStatusCode Status, string Body)> Call(string method, string path, string? bearer, object? json = null, string? from = null)
+            {
+                var sequence = Interlocked.Increment(ref callCounter);
+                var address = from ?? $"198.18.{sequence / 250}.{sequence % 250 + 1}";
+                var output = new MemoryStream();
+                var sent = await fixture.Server.SendAsync(context =>
+                {
+                    context.Connection.RemoteIpAddress = IPAddress.Parse(address);
+                    context.Request.Scheme = "https"; context.Request.Host = new HostString("localhost");
+                    context.Request.Method = method; context.Request.Path = path;
+                    if (bearer is not null) context.Request.Headers.Authorization = "Bearer " + bearer;
+                    if (json is not null)
+                    {
+                        var bytes = JsonSerializer.SerializeToUtf8Bytes(json);
+                        context.Request.ContentType = "application/json";
+                        context.Request.Body = new MemoryStream(bytes); context.Request.ContentLength = bytes.Length;
+                    }
+                    context.Response.Body = output;
+                });
+                await fixture.WaitForRequestsAsync();
+                output.Position = 0;
+                return ((HttpStatusCode)sent.Response.StatusCode, await new StreamReader(output).ReadToEndAsync());
+            }
+            var ownerSession = owner.DefaultRequestHeaders.Authorization!.Parameter!;
+            var otherSession = other.DefaultRequestHeaders.Authorization!.Parameter!;
+            var adminSession = admin.DefaultRequestHeaders.Authorization!.Parameter!;
+
+            await Check("Personal API keys act as their user, are read-only by default and can never manage keys or the account", async () =>
+            {
+                var (createdStatus, createdBody) = await Call("POST", "/api/account/api-keys", ownerSession, new { name = "probe", allowWrite = false });
+                Assert(createdStatus == HttpStatusCode.OK, $"A signed-in user could not create a personal API key ({(int)createdStatus})");
+                var body = JsonDocument.Parse(createdBody).RootElement;
+                var token = body.GetProperty("token").GetString()!;
+                var secret = token[(token.IndexOf('.') + 1)..];
+                var keyId = body.GetProperty("key").GetProperty("id").GetGuid();
+                Assert(token.StartsWith("anp_", StringComparison.Ordinal) && body.GetProperty("key").GetProperty("access").GetString() == "read",
+                    "The new key has the wrong format or is not read-only by default");
+                using (var scope = fixture.Services.CreateScope())
+                {
+                    var stored = await scope.ServiceProvider.GetRequiredService<PanelDbContext>().ApiKeys.AsNoTracking().SingleAsync(key => key.Id == keyId);
+                    Assert(stored.TokenHash.Length == 64 && stored.TokenHash != secret && !token.Contains(stored.TokenHash, StringComparison.Ordinal),
+                        "The secret was stored in a recoverable form");
+                }
+                var (_, listed) = await Call("GET", "/api/account/api-keys", ownerSession);
+                Assert(!listed.Contains(secret, StringComparison.Ordinal) && listed.Contains(keyId.ToString(), StringComparison.Ordinal), "The key list returned a secret");
+
+                Assert((await Call("GET", "/api/servers", token)).Status == HttpStatusCode.OK, "A personal key could not read what its user can read");
+                var (writeStatus, writeBody) = await Call("POST", $"/api/servers/{fixture.ServerId}/power", token, new { action = "start" });
+                Assert(writeStatus == HttpStatusCode.Forbidden && writeBody.Contains("api_key_read_only"), "A read-only key changed a server");
+                Assert((await Call("POST", "/api/auth/change-password", token, new { currentPassword = Password, newPassword = Password + "x" })).Status == HttpStatusCode.Forbidden,
+                    "An API key reached an account endpoint");
+                Assert((await Call("POST", "/api/account/api-keys", token, new { name = "escalate", allowWrite = true })).Status == HttpStatusCode.Unauthorized,
+                    "An API key created another key");
+                Assert((await Call("GET", "/api/admin/users", token)).Status == HttpStatusCode.Forbidden, "A personal key reached an administration endpoint");
+                Assert((await Call("GET", "/api/servers", token[..^3] + (token.EndsWith("aaa", StringComparison.Ordinal) ? "bbb" : "aaa"))).Status == HttpStatusCode.Unauthorized,
+                    "A key with a wrong secret was accepted");
+
+                var (restrictedStatus, restrictedBody) = await Call("POST", "/api/account/api-keys", ownerSession, new { name = "ip", allowWrite = false, allowedIps = new[] { "203.0.113.0/24" } });
+                Assert(restrictedStatus == HttpStatusCode.OK, "A key with an IP allow-list could not be created");
+                var restrictedToken = JsonDocument.Parse(restrictedBody).RootElement.GetProperty("token").GetString()!;
+                Assert((await Call("GET", "/api/servers", restrictedToken, from: "198.51.100.9")).Status == HttpStatusCode.Unauthorized, "A key was used from outside its IP allow-list");
+                Assert((await Call("GET", "/api/servers", restrictedToken, from: "203.0.113.77")).Status == HttpStatusCode.OK, "A key was refused from inside its IP allow-list");
+                Assert((await Call("POST", "/api/account/api-keys", ownerSession, new { name = "bad", allowedIps = new[] { "not-an-ip" } })).Status == HttpStatusCode.BadRequest,
+                    "An invalid IP range was accepted");
+
+                var foreign = await Call("DELETE", $"/api/account/api-keys/{keyId}", otherSession);
+                Assert(foreign.Status == HttpStatusCode.NotFound && (await Call("GET", "/api/servers", token)).Status == HttpStatusCode.OK, "A user could revoke a key that belongs to someone else");
+                var revoke = await Call("DELETE", $"/api/account/api-keys/{keyId}", ownerSession);
+                Assert(revoke.Status == HttpStatusCode.NoContent && (await Call("GET", "/api/servers", token)).Status == HttpStatusCode.Unauthorized, "A revoked key still worked");
+            });
+            await Check("Application API keys are created by a SuperAdmin only and reach only the resources they were granted", async () =>
+            {
+                var readServers = new Dictionary<string, string> { ["servers"] = "read" };
+                Assert((await Call("POST", "/api/admin/api-keys", ownerSession, new { name = "nope", permissions = readServers })).Status == HttpStatusCode.Forbidden,
+                    "A regular user created an application key");
+                Assert((await Call("POST", "/api/admin/api-keys", adminSession, new { name = "bad", permissions = new Dictionary<string, string> { ["everything"] = "write" } })).Status == HttpStatusCode.BadRequest,
+                    "An unknown resource was accepted for an application key");
+
+                var (createdStatus, createdBody) = await Call("POST", "/api/admin/api-keys", adminSession, new { name = "automation", permissions = readServers });
+                Assert(createdStatus == HttpStatusCode.OK, $"A SuperAdmin could not create an application key ({(int)createdStatus})");
+                var token = JsonDocument.Parse(createdBody).RootElement.GetProperty("token").GetString()!;
+                Assert(token.StartsWith("ana_", StringComparison.Ordinal), "The application key has the wrong format");
+                Assert((await Call("GET", "/api/servers", token)).Status == HttpStatusCode.OK, "An application key could not read the resource it was granted");
+                var refused = new[]
+                {
+                    await Call("GET", "/api/nodes", token), await Call("GET", "/api/admin/users", token), await Call("GET", "/api/auth/me", token),
+                    await Call("POST", $"/api/servers/{fixture.ServerId}/power", token, new { action = "start" }),
+                };
+                Assert(refused.All(item => item.Status == HttpStatusCode.Forbidden), "An application key reached a resource, a write or an account endpoint it was not granted");
+                Assert((await Call("POST", "/api/admin/api-keys", token, new { name = "escalate", permissions = new Dictionary<string, string> { ["servers"] = "write" } })).Status == HttpStatusCode.Unauthorized,
+                    "An application key created another key");
+
+                using (var scope = fixture.Services.CreateScope())
+                {
+                    var db = scope.ServiceProvider.GetRequiredService<PanelDbContext>();
+                    (await db.Users.FindAsync(fixture.AdminId))!.Role = UserRole.Admin;
+                    await db.SaveChangesAsync();
+                }
+                var demoted = await Call("GET", "/api/servers", token);
+                using (var scope = fixture.Services.CreateScope())
+                {
+                    var db = scope.ServiceProvider.GetRequiredService<PanelDbContext>();
+                    (await db.Users.FindAsync(fixture.AdminId))!.Role = UserRole.SuperAdmin;
+                    await db.SaveChangesAsync();
+                }
+                Assert(demoted.Status == HttpStatusCode.Unauthorized, "An application key outlived its creator being SuperAdmin");
+            });
+            await Check("Node hardware reports reservations from the database and is limited to administrators", async () =>
+            {
+                using var denied = await owner.GetAsync($"/api/nodes/{fixture.SecondNodeId}/hardware");
+                Assert(denied.StatusCode == HttpStatusCode.Forbidden, "A regular user read node hardware");
+                var hardware = await admin.GetFromJsonAsync<JsonElement>($"/api/nodes/{fixture.SecondNodeId}/hardware");
+                Assert(hardware.GetProperty("memoryReservedMiB").GetInt64() == 4096 && hardware.GetProperty("diskReservedMiB").GetInt64() == 10240 &&
+                    hardware.GetProperty("cpuReservedPercent").GetInt64() == 100 && hardware.GetProperty("serverCount").GetInt32() == 1,
+                    "The reserved figures do not match the servers placed on the node");
+                Assert(!hardware.GetProperty("agentAvailable").GetBoolean(), "A node without a file agent claimed to report its machine");
+                using var missing = await admin.GetAsync($"/api/nodes/{Guid.NewGuid()}/hardware");
+                Assert(missing.StatusCode == HttpStatusCode.NotFound, "An unknown node did not return 404");
+            });
+            await Check("Catalog and deployment templates are not exposed to regular users", async () =>
+            {
+                foreach (var path in new[] { "/api/cartridges", "/api/cartridges/categories", "/api/deployment/templates" })
+                {
+                    using var response = await owner.GetAsync(path);
+                    Assert(response.StatusCode == HttpStatusCode.Forbidden, $"A regular user could read {path}");
+                }
+                using var allowed = await admin.GetAsync("/api/cartridges");
+                Assert(allowed.IsSuccessStatusCode, "An administrator lost access to the catalog");
+            });
             await Check("Pterodactyl migration preserves ownership and releases only a verified, stopped destination", async () =>
             {
                 using var scope = fixture.Services.CreateScope();

@@ -74,7 +74,7 @@ public class AuditLogMiddleware
             {
                 Timestamp = DateTime.UtcNow,
                 UserId = userId,
-                Username = context.User.FindFirst(ClaimTypes.Name)?.Value ?? context.Items["AuditUsername"] as string,
+                Username = Truncate(AuditName(context), 100),
                 Method = context.Request.Method,
                 Path = Truncate(context.Request.Path.Value ?? string.Empty, 2048),
                 StatusCode = context.Items["AuditStatus"] as int? ?? context.Response.StatusCode,
@@ -89,6 +89,13 @@ public class AuditLogMiddleware
         {
             DiagnosticLog.Write(_logger, DiagnosticPoints.AuditWrite, ex);
         }
+    }
+
+    /// <summary>Requests made with an API key are recorded with the key's public identifier, so they can be told apart from a session.</summary>
+    private static string AuditName(HttpContext context)
+    {
+        var name = context.User.FindFirst(ClaimTypes.Name)?.Value ?? context.Items["AuditUsername"] as string ?? string.Empty;
+        return context.User.FindFirst("api_key_identifier")?.Value is { Length: > 0 } key ? $"{name} [key:{key}]" : name;
     }
 
     private static string Truncate(string value, int maxLength) =>

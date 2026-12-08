@@ -24,6 +24,7 @@ import {
   CubeIcon,
   UsersIcon,
   PlusIcon,
+  KeyIcon,
 } from '@heroicons/react/24/outline'
 import { useAuthStore } from '@/stores/authStore'
 import { ArcadeNodeIcon } from '@/components/ArcadeNodeIcon'
@@ -189,6 +190,10 @@ export default function Layout() {
             <ArrowsRightLeftIcon />{t('Migrações')}</NavLink>
           <NavLink to="/admin/deploy">
             <PlusIcon />{t('Criar servidor')}</NavLink>
+          {user?.role === 'SuperAdmin' && (
+            <NavLink to="/admin/api">
+              <KeyIcon />{t('API')}</NavLink>
+          )}
         </nav>
       )}
       <main

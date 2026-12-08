@@ -10,6 +10,7 @@ using ServerPanel.API.Security;
 using ServerPanel.API.Services;
 using ServerPanel.API.Services.Assistant;
 using ServerPanel.API.Services.Mods;
+using ServerPanel.API.Security.ApiKeys;
 
 namespace ServerPanel.API.Controllers;
 
@@ -19,6 +20,7 @@ namespace ServerPanel.API.Controllers;
 /// container no longer re-reads the environment, so the panel edits the two keys in the file itself, on the node.
 /// Only the owner or an administrator can change mods, and only while the server is stopped.
 /// </summary>
+[ApiKeyAccess(ApiResources.Servers, personal: true)]
 [ApiController]
 [Authorize]
 [Route("api/servers/{serverId:guid}/mods")]

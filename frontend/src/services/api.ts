@@ -1,5 +1,10 @@
 import api from '@/lib/httpClient'
 import type {
+  ApiKey,
+  CreatedApiKey,
+  CreatePersonalApiKey,
+  CreateApplicationApiKey,
+  NodeHardware,
   AuthResponse,
   Server,
   ServerBackup,
@@ -468,4 +473,25 @@ export const cartridgeService = {
     const { data } = await api.post<Server>(endpoint, request)
     return data
   },
+}
+
+export const apiKeyService = {
+  listPersonal: async (): Promise<ApiKey[]> => (await api.get<ApiKey[]>('/account/api-keys')).data,
+  createPersonal: async (request: CreatePersonalApiKey): Promise<CreatedApiKey> =>
+    (await api.post<CreatedApiKey>('/account/api-keys', request)).data,
+  deletePersonal: async (id: string): Promise<void> => {
+    await api.delete(`/account/api-keys/${id}`)
+  },
+  listApplication: async (): Promise<ApiKey[]> => (await api.get<ApiKey[]>('/admin/api-keys')).data,
+  resources: async (): Promise<string[]> => (await api.get<string[]>('/admin/api-keys/resources')).data,
+  createApplication: async (request: CreateApplicationApiKey): Promise<CreatedApiKey> =>
+    (await api.post<CreatedApiKey>('/admin/api-keys', request)).data,
+  deleteApplication: async (id: string): Promise<void> => {
+    await api.delete(`/admin/api-keys/${id}`)
+  },
+}
+
+export const nodeHardwareService = {
+  get: async (id: string, signal?: AbortSignal): Promise<NodeHardware> =>
+    (await api.get<NodeHardware>(`/nodes/${id}/hardware`, { signal })).data,
 }

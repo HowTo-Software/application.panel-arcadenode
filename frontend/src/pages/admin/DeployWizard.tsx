@@ -7,6 +7,7 @@ import { getErrorMessage } from '@/lib/errorHandler'
 import type { CartridgeListItem } from '@/types'
 import { CartridgeSelector } from '@/components/cartridges/CartridgeSelector'
 import { DynamicVariableForm } from '@/components/cartridges/DynamicVariableForm'
+import { NodeHardwareCard } from '@/components/NodeHardwareCard'
 import { usePageTitle } from '@/lib/usePageTitle'
 import {
   ServerIcon,
@@ -412,6 +413,11 @@ function ServerWizard({ eggId }: { eggId?: string }) {
         {currentStep === 'resources' && cartridgeDetail && (
           <div>
             <h2 className="text-xl font-semibold text-white mb-4">{t('Alocação de recursos')}</h2>
+            {selectedNode && (
+              <div className="mb-4">
+                <NodeHardwareCard nodeId={selectedNode} requested={{ memoryMiB: resources.memory, diskMiB: resources.disk }} />
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="bg-panel-dark rounded-xl p-6">

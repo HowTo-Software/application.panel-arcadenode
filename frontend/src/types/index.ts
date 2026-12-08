@@ -495,3 +495,65 @@ export interface CreateCartridgeServerRequest {
   port?: number
   variables: Record<string, unknown>
 }
+
+export interface ApiKey {
+  id: string
+  kind: 'personal' | 'application'
+  identifier: string
+  name: string
+  access: 'read' | 'write' | 'none'
+  permissions: Record<string, 'read' | 'write'>
+  allowedIps: string[]
+  expiresAt: string | null
+  lastUsedAt: string | null
+  lastUsedIp: string | null
+  createdAt: string
+  createdBy: string | null
+}
+
+export interface CreatedApiKey {
+  key: ApiKey
+  /** The full token. The API shows it once, when the key is created. */
+  token: string
+}
+
+export interface CreatePersonalApiKey {
+  name: string
+  allowWrite: boolean
+  allowedIps: string[]
+  expiresInDays: number | null
+}
+
+export interface CreateApplicationApiKey {
+  name: string
+  permissions: Record<string, string>
+  allowedIps: string[]
+  expiresInDays: number | null
+}
+
+export interface NodeHardware {
+  nodeId: string
+  /** False when the node's file agent is not configured: the machine figures then come from Docker only, or are missing. */
+  agentAvailable: boolean
+  sampledAt: string
+  cpuModel: string | null
+  logicalCores: number | null
+  physicalCores: number | null
+  sockets: number | null
+  cpuMhz: number | null
+  memoryTotalBytes: number | null
+  memoryAvailableBytes: number | null
+  diskTotalBytes: number | null
+  diskFreeBytes: number | null
+  load1: number | null
+  load5: number | null
+  load15: number | null
+  operatingSystem: string | null
+  kernel: string | null
+  dockerVersion: string | null
+  containers: number | null
+  memoryReservedMiB: number
+  diskReservedMiB: number
+  cpuReservedPercent: number
+  serverCount: number
+}

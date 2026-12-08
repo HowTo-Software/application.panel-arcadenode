@@ -1,11 +1,15 @@
+using Microsoft.EntityFrameworkCore;
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ServerPanel.API.Common;
 using ServerPanel.API.DTOs;
 using ServerPanel.API.Services;
+using ServerPanel.API.Security.ApiKeys;
 
 namespace ServerPanel.API.Controllers;
 
+[ApiKeyAccess(ApiResources.Nodes, personal: false)]
 [ApiController]
 [Route("api/[controller]")]
 [Authorize(Roles = "Admin,SuperAdmin")]
@@ -53,6 +57,38 @@ public class NodesController : ControllerBase
         var node = await db.Nodes.FindAsync(new object[] { id }, token);
         if (node is null) return NotFound();
         return Ok(enrollment.RequireNode(node.DockerEndpoint).AllowedCpuCores.Where(core => core is >= 0 and <= 4095).Distinct().Order());
+    }
+
+    /// <summary>
+    /// The node's real hardware (CPU model, cores, memory, load, free disk) next to what is reserved on it.
+    /// </summary>
+    [HttpGet("{id:guid}/hardware")]
+    public async Task<IActionResult> GetHardware(Guid id, [FromServices] ServerPanel.API.Data.PanelDbContext db,
+        [FromServices] ServerPanel.API.Services.NodeFileClient files, [FromServices] ServerPanel.API.Security.DockerEnrollment enrollment,
+        CancellationToken token)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var node = await db.Nodes.AsNoTracking().SingleOrDefaultAsync(item => item.Id == id, token);
+        if (node is null) return NotFound();
+        var reserved = await db.Servers.AsNoTracking().Where(server => server.NodeId == id)
+            .GroupBy(server => 1)
+            .Select(group => new { Memory = group.Sum(server => (long)server.MemoryLimit), Disk = group.Sum(server => (long)server.DiskLimit),
+                Cpu = group.Sum(server => (long)server.CpuLimit), Count = group.Count() })
+            .SingleOrDefaultAsync(token);
+
+        var agent = await files.GetHardwareAsync(id, token);
+        ServerPanel.API.DTOs.NodeConnectionTestResult? docker = null;
+        try { docker = await _nodeService.TestNodeConnectionAsync(node.DockerEndpoint); }
+        catch (Exception error) when (error is InvalidOperationException or ValidationException) { }
+        if (docker is { Success: false }) docker = null;
+
+        var disk = agent?.Disks.Count > 0 ? agent.Disks.OrderBy(item => item.TotalBytes).First() : null;
+        return Ok(new NodeHardwareDto(id, agent is not null, agent?.SampledAt ?? DateTime.UtcNow, agent?.CpuModel,
+            agent?.LogicalCores ?? docker?.LogicalCpuCount, agent?.PhysicalCores, agent?.Sockets, agent?.CpuMhz,
+            agent?.MemoryTotalBytes ?? docker?.MemoryTotal, agent?.MemoryAvailableBytes,
+            agent is null ? null : agent.Disks.Sum(item => item.TotalBytes), agent is null ? null : agent.Disks.Sum(item => item.FreeBytes),
+            agent?.Load?[0], agent?.Load?[1], agent?.Load?[2], agent?.OperatingSystem ?? docker?.OperatingSystem, agent?.Kernel,
+            docker?.DockerVersion, docker?.ContainerCount, reserved?.Memory ?? 0, reserved?.Disk ?? 0, reserved?.Cpu ?? 0, reserved?.Count ?? 0));
     }
 
     /// <summary>

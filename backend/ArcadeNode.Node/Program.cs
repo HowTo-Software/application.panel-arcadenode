@@ -467,6 +467,25 @@ internal static class NodeProgram
                 return Results.StatusCode(StatusCodes.Status504GatewayTimeout);
             }
         });
+        // What the machine really has (CPU, memory, load, free space of the game-data volumes), read from the kernel.
+        app.MapGet("/v1/hardware", (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (!context.Request.IsHttps || !IsApproved(context.Connection.ClientCertificate))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var paths = volumePaths.Values.Concat(config["ManagedVolumesDirectory"] is { Length: > 0 } managed ? [managed] : []);
+            var snapshot = NodeHardware.Read(paths);
+            return Results.Json(new
+            {
+                cpu = new { model = snapshot.Cpu.Model, logicalCores = snapshot.Cpu.LogicalCores, physicalCores = snapshot.Cpu.PhysicalCores,
+                    sockets = snapshot.Cpu.Sockets, mhz = snapshot.Cpu.Mhz },
+                memory = snapshot.Memory is null ? null : new { totalBytes = snapshot.Memory.TotalBytes, availableBytes = snapshot.Memory.AvailableBytes },
+                load = snapshot.Load is { } load ? new { one = load[0], five = load[1], fifteen = load[2] } : null,
+                disks = snapshot.Disks.Select(disk => new { path = disk.Path, totalBytes = disk.TotalBytes, freeBytes = disk.FreeBytes }),
+                operatingSystem = snapshot.OperatingSystem, kernel = snapshot.Kernel, sampledAt = snapshot.SampledAt,
+            });
+        });
+
         IResult ListDirectory(Guid id, string? path, string? cursor, string? filter, HttpContext context)
         {
             context.Response.Headers.CacheControl = "no-store";

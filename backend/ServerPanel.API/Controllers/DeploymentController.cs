@@ -6,9 +6,11 @@ using ServerPanel.API.Services;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.ComponentModel.DataAnnotations;
+using ServerPanel.API.Security.ApiKeys;
 
 namespace ServerPanel.API.Controllers;
 
+[ApiKeyAccess(ApiResources.Servers, personal: false)]
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
@@ -34,6 +36,7 @@ public class DeploymentController : ControllerBase
     /// <summary>
     /// Get all available game templates
     /// </summary>
+    [Authorize(Roles = "Admin,SuperAdmin")]
     [HttpGet("templates")]
     [ProducesResponseType(typeof(IEnumerable<GameTemplateDto>), 200)]
     public IActionResult GetTemplates()
@@ -45,6 +48,7 @@ public class DeploymentController : ControllerBase
     /// <summary>
     /// Get a specific game template by ID
     /// </summary>
+    [Authorize(Roles = "Admin,SuperAdmin")]
     [HttpGet("templates/{id}")]
     [ProducesResponseType(typeof(GameTemplateDto), 200)]
     [ProducesResponseType(404)]
@@ -58,6 +62,7 @@ public class DeploymentController : ControllerBase
     /// <summary>
     /// Get templates by category
     /// </summary>
+    [Authorize(Roles = "Admin,SuperAdmin")]
     [HttpGet("templates/category/{category}")]
     [ProducesResponseType(typeof(IEnumerable<GameTemplateDto>), 200)]
     public IActionResult GetTemplatesByCategory(string category)
@@ -232,6 +237,7 @@ public class DeploymentController : ControllerBase
     /// <summary>
     /// Get recommended settings for a template based on player count
     /// </summary>
+    [Authorize(Roles = "Admin,SuperAdmin")]
     [HttpGet("templates/{id}/recommendations")]
     [ProducesResponseType(200)]
     public IActionResult GetRecommendations(string id, [FromQuery, Range(1, 1000)] int playerCount = 10)

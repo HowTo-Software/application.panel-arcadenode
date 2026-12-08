@@ -6,9 +6,11 @@ using Microsoft.EntityFrameworkCore;
 using ServerPanel.API.Data;
 using ServerPanel.API.Models;
 using ServerPanel.API.Security;
+using ServerPanel.API.Security.ApiKeys;
 
 namespace ServerPanel.API.Controllers;
 
+[ApiKeyAccess(ApiResources.Servers, personal: true)]
 [ApiController]
 [Authorize]
 [Route("api/servers/{serverId:guid}/members")]
