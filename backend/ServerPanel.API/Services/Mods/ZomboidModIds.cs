@@ -41,6 +41,25 @@ public static partial class ZomboidModIds
         return ParseModInfo(text);
     }
 
+    /// <summary>What a mod.info file declares: its id, display name and the mods it requires.</summary>
+    public sealed record ModInfo(string Id, string? Name, IReadOnlyList<string> Require);
+
+    /// <summary>Reads the first <c>id=</c>, the <c>name=</c> and the <c>require=</c> list of a mod.info file. Null without a valid id.</summary>
+    public static ModInfo? ParseModInfoDetails(byte[] content)
+    {
+        string text;
+        if (content.Length >= 2 && content[0] == 0xFF && content[1] == 0xFE) text = Encoding.Unicode.GetString(content, 2, content.Length - 2);
+        else if (content.Length >= 2 && content[0] == 0xFE && content[1] == 0xFF) text = Encoding.BigEndianUnicode.GetString(content, 2, content.Length - 2);
+        else text = Encoding.UTF8.GetString(content).TrimStart('\uFEFF');
+        var id = ParseModInfo(text).FirstOrDefault();
+        if (id is null) return null;
+        string? Value(string key) => Regex.Match(text, $@"^[ \t]*{key}[ \t]*=[ \t]*([^\r\n]+?)[ \t]*\r?$", Options | RegexOptions.Multiline, Timeout) is { Success: true } match ? match.Groups[1].Value : null;
+        var name = Value("name");
+        if (name is { Length: > 200 }) name = name[..200];
+        var require = Normalize((Value("require") ?? "").Split(',', ';'));
+        return new(id, name, require);
+    }
+
     public static IReadOnlyList<string> ParseModInfo(string content) =>
         Normalize(Regex.Matches(content, @"^[ \t]*id[ \t]*=[ \t]*([^\r\n]+?)[ \t]*\r?$", Options | RegexOptions.Multiline, Timeout)
             .Select(match => match.Groups[1].Value));

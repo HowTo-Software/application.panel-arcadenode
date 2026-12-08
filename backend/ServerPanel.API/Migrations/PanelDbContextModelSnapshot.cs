@@ -150,6 +150,9 @@ namespace ServerPanel.API.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("nvarchar(2048)");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("StatusCode")
                         .HasColumnType("int");
 
@@ -172,6 +175,8 @@ namespace ServerPanel.API.Migrations
                     b.HasIndex("Timestamp");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("ServerId", "Timestamp");
 
                     b.ToTable("AuditLogs");
                 });
@@ -712,6 +717,12 @@ namespace ServerPanel.API.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("ReservedDisk")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ReservedMemory")
+                        .HasColumnType("int");
+
                     b.Property<int>("SftpPort")
                         .HasColumnType("int");
 
@@ -733,6 +744,132 @@ namespace ServerPanel.API.Migrations
                         .IsUnique();
 
                     b.ToTable("Nodes");
+                });
+
+            modelBuilder.Entity("ServerPanel.API.Models.PanelSetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("UpdatedById")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("PanelSettings");
+                });
+
+            modelBuilder.Entity("ServerPanel.API.Models.ProvisioningPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AllowedNodeIds")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("CartridgeId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("CpuLimit")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("DiskLimit")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("EggId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("MemoryLimit")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Variables")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("ProvisioningPlans");
+                });
+
+            modelBuilder.Entity("ServerPanel.API.Models.ProvisioningRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ApiKeyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ExternalId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PlanCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("State")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ServerId");
+
+                    b.HasIndex("ApiKeyId", "ExternalId")
+                        .IsUnique();
+
+                    b.ToTable("ProvisioningRecords");
                 });
 
             modelBuilder.Entity("ServerPanel.API.Models.Schedule", b =>
@@ -826,6 +963,44 @@ namespace ServerPanel.API.Migrations
                     b.HasIndex("ScheduleId");
 
                     b.ToTable("ScheduleTasks");
+                });
+
+            modelBuilder.Entity("ServerPanel.API.Models.ServerDatabase", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DatabaseName")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("nvarchar(48)");
+
+                    b.Property<DateTime?>("PasswordChangedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("ServerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DatabaseName")
+                        .IsUnique();
+
+                    b.HasIndex("ServerId");
+
+                    b.HasIndex("Username")
+                        .IsUnique();
+
+                    b.ToTable("ServerDatabases");
                 });
 
             modelBuilder.Entity("ServerPanel.API.Models.ServerMember", b =>
@@ -1056,6 +1231,16 @@ namespace ServerPanel.API.Migrations
                     b.Navigation("CreatedByUser");
                 });
 
+            modelBuilder.Entity("ServerPanel.API.Models.ProvisioningRecord", b =>
+                {
+                    b.HasOne("ServerPanel.API.Models.GameServer", "Server")
+                        .WithMany()
+                        .HasForeignKey("ServerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Server");
+                });
+
             modelBuilder.Entity("ServerPanel.API.Models.Schedule", b =>
                 {
                     b.HasOne("ServerPanel.API.Models.GameServer", "Server")
@@ -1076,6 +1261,17 @@ namespace ServerPanel.API.Migrations
                         .IsRequired();
 
                     b.Navigation("Schedule");
+                });
+
+            modelBuilder.Entity("ServerPanel.API.Models.ServerDatabase", b =>
+                {
+                    b.HasOne("ServerPanel.API.Models.GameServer", "Server")
+                        .WithMany()
+                        .HasForeignKey("ServerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Server");
                 });
 
             modelBuilder.Entity("ServerPanel.API.Models.ServerMember", b =>

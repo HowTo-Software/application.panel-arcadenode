@@ -54,6 +54,21 @@ public record CreateServerRequest(
     int[]? CpuCores = null
 );
 
+/// <summary>
+/// Administrator reconfiguration. Every field is optional; a missing field keeps the current value. The data volume is
+/// kept, the container is recreated, and the server must be stopped. The disk quota is fixed when the volume is created
+/// and is not changed here. An empty <c>CpuCores</c> list removes CPU pinning.
+/// </summary>
+public record ReconfigureServerRequest(
+    [Range(128, 1048576)] int? MemoryLimit,
+    [Range(1, 6400)] int? CpuLimit,
+    int[]? CpuCores,
+    Dictionary<string, string>? EnvironmentVariables,
+    [Range(1024, 65535)] int? Port,
+    int[]? AdditionalPorts,
+    [MaxLength(200)] string? DockerImage = null
+);
+
 public record UpdateServerRequest(
     [MaxLength(100)] string? Name,
     [MaxLength(500)] string? Description,
@@ -135,7 +150,10 @@ public record UpdateNodeRequest(
     int? TotalMemory,
     int? TotalDisk,
     int? MemoryOverallocate,
-    int? DiskOverallocate
+    int? DiskOverallocate,
+    bool? IsMaintenanceMode = null,
+    [Range(0, int.MaxValue)] int? ReservedMemory = null,
+    [Range(0, int.MaxValue)] int? ReservedDisk = null
 );
 
 /// <summary>
@@ -190,6 +208,8 @@ public record NodeDto(
     DateTime? LastCheckedAt
 )
 {
+    public int ReservedMemory { get; init; }
+    public int ReservedDisk { get; init; }
     public long MemoryCapacity { get; init; }
     public long DiskCapacity { get; init; }
     public int? CpuCapacityPercent { get; init; }

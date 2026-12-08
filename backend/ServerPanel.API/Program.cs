@@ -42,6 +42,10 @@ try
         connection = File.ReadAllText(connectionFile).Trim();
     if (builder.Configuration["Jwt:KeyFile"] is { Length: > 0 } jwtFile)
         builder.Configuration["Jwt:Key"] = File.ReadAllText(jwtFile).Trim();
+    // Key rotation: put the old key in Jwt:PreviousKeyFile, switch Jwt:KeyFile to the new one, and sessions signed with the old
+    // key keep working until they expire. Remove the previous key afterwards.
+    if (builder.Configuration["Jwt:PreviousKeyFile"] is { Length: > 0 } previousFile)
+        builder.Configuration["Jwt:PreviousKey"] = File.ReadAllText(previousFile).Trim();
 
     builder.WebHost.ConfigureKestrel(options =>
     {
@@ -160,6 +164,9 @@ try
     var jwtKey = builder.Configuration["Jwt:Key"];
     if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 48 || jwtKey.StartsWith("change-", StringComparison.OrdinalIgnoreCase))
         throw new InvalidOperationException("Set a random JWT key of at least 48 bytes using a secret file.");
+    var previousJwtKey = builder.Configuration["Jwt:PreviousKey"];
+    if (!string.IsNullOrWhiteSpace(previousJwtKey) && (Encoding.UTF8.GetByteCount(previousJwtKey) < 48 || previousJwtKey == jwtKey))
+        throw new InvalidOperationException("The previous JWT key must be a different key of at least 48 bytes.");
     builder.Services.AddScoped<SessionValidator>();
     builder.Services.AddAuthentication(auth =>
     {
@@ -176,6 +183,7 @@ try
             ValidIssuer = builder.Configuration["Jwt:Issuer"] ?? "ArcadeNode",
             ValidAudience = builder.Configuration["Jwt:Audience"] ?? "ArcadeNodeUsers",
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+            IssuerSigningKeys = string.IsNullOrWhiteSpace(previousJwtKey) ? null : [new SymmetricSecurityKey(Encoding.UTF8.GetBytes(previousJwtKey))],
             ClockSkew = TimeSpan.FromSeconds(30), ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
             NameClaimType = ClaimTypes.Name, RoleClaimType = ClaimTypes.Role
         };
@@ -205,7 +213,12 @@ try
             PartitionedRateLimiter.Create<HttpContext, string>(context => RateLimitPartition.GetFixedWindowLimiter(ClientIp(context), _ =>
                 new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })),
             PartitionedRateLimiter.Create<HttpContext, string>(context => RateLimitPartition.GetConcurrencyLimiter(ClientIp(context), _ =>
-                new ConcurrencyLimiterOptions { PermitLimit = 10, QueueLimit = 0 })));
+                new ConcurrencyLimiterOptions { PermitLimit = 10, QueueLimit = 0 })),
+            // Each API key has its own budget, so one noisy integration cannot use up the address-wide limit of others.
+            PartitionedRateLimiter.Create<HttpContext, string>(context => ApiKeyDefaults.RateLimitKey(context) is { } keyId
+                ? RateLimitPartition.GetFixedWindowLimiter("key:" + keyId, _ =>
+                    new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })
+                : RateLimitPartition.GetNoLimiter("no-key")));
         options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(ClientIp(context), _ =>
             new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         options.AddPolicy("sensitive", context => RateLimitPartition.GetFixedWindowLimiter(ClientIp(context), _ =>
@@ -220,6 +233,17 @@ try
             new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     });
 
+    builder.Services.AddHttpContextAccessor();
+    builder.Services.AddSingleton<LoginThrottle>();
+    builder.Services.AddSingleton<PanelSettings>();
+    builder.Services.AddSingleton<DatabaseHostClient>();
+    builder.Services.AddSingleton<ServerPanel.API.Services.Assistant.ZomboidLogReader>();
+    builder.Services.AddSingleton<ServerPanel.API.Services.Assistant.UmbrellaIndex>();
+    builder.Services.AddHttpClient("Umbrella", client => { client.DefaultRequestHeaders.UserAgent.ParseAdd("ArcadeNode-Panel"); client.Timeout = TimeSpan.FromMinutes(3); })
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(10) });
+    builder.Services.AddSingleton<ServerPanel.API.Services.Assistant.UmbrellaUpdater>();
+    if (!builder.Environment.IsEnvironment("Testing")) builder.Services.AddHostedService(sp => sp.GetRequiredService<ServerPanel.API.Services.Assistant.UmbrellaUpdater>());
+    if (!builder.Environment.IsEnvironment("Testing")) builder.Services.AddHostedService<AuditRetentionWorker>();
     builder.Services.AddScoped<IAuthService, AuthService>();
     builder.Services.AddScoped<IServerService, ServerService>();
     builder.Services.AddScoped<INodeService, NodeService>();
@@ -232,7 +256,14 @@ try
     builder.Services.AddSingleton<ServerPanel.API.Services.Assistant.AssistantSettingsStore>();
     builder.Services.AddSingleton<LocalGameAssistant>();
     builder.Services.AddMemoryCache();
+    builder.Services.AddSingleton<ServerPanel.API.Services.Mods.CurseForgeClient>();
+    builder.Services.AddHttpClient("CurseForge", client => client.BaseAddress = new Uri("https://api.curseforge.com"))
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(5)
+        });
     builder.Services.AddSingleton<ServerPanel.API.Services.Mods.SteamWorkshopClient>();
+    builder.Services.AddSingleton<ServerPanel.API.Services.Mods.ZomboidInstalledMods>();
     builder.Services.AddHttpClient("SteamWorkshop", client => client.BaseAddress = new Uri("https://api.steampowered.com"))
         .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
         {

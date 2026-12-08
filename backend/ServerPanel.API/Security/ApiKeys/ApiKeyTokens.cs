@@ -15,10 +15,12 @@ public static class ApiResources
     public const string Eggs = "eggs";
     public const string Migrations = "migrations";
     public const string Audit = "audit";
+    /// <summary>Ordering and managing servers on behalf of customers (the sales site). Reaches only what the key itself created.</summary>
+    public const string Provisioning = "provisioning";
     /// <summary>Reading one's own profile with a personal key.</summary>
     public const string Account = "account";
 
-    public static readonly IReadOnlyList<string> Grantable = [Servers, Nodes, Users, Eggs, Migrations, Audit];
+    public static readonly IReadOnlyList<string> Grantable = [Servers, Nodes, Users, Eggs, Migrations, Audit, Provisioning];
 }
 
 /// <summary>Token format: <c>anp_&lt;identifier&gt;.&lt;secret&gt;</c> (personal) or <c>ana_&lt;identifier&gt;.&lt;secret&gt;</c> (application).</summary>

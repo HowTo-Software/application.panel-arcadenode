@@ -94,6 +94,13 @@ public sealed class NodeFileClient(IConfiguration configuration) : IDisposable
     public Task<(HttpStatusCode Status, byte[]? Bytes)> DownloadAsync(Guid nodeId, Guid serverId, string path, CancellationToken cancellationToken) =>
         ReadAsync(nodeId, $"/v1/servers/{serverId:D}/files/download", path, "application/octet-stream", MaxFileBytes, cancellationToken);
 
+    /// <summary>The last <paramref name="bytes"/> (at most 4 MiB) of a file. The first line of the result may be incomplete.</summary>
+    public Task<(HttpStatusCode Status, byte[]? Bytes)> TailAsync(Guid nodeId, Guid serverId, string path, int bytes, CancellationToken cancellationToken)
+    {
+        bytes = Math.Clamp(bytes, 1, 4 * 1024 * 1024);
+        return ReadAsync(nodeId, $"/v1/servers/{serverId:D}/files/tail?bytes={bytes}", path, "application/octet-stream", 4 * 1024 * 1024, cancellationToken);
+    }
+
     public async Task<HttpResponseMessage?> OpenFileAsync(Guid nodeId, Guid serverId, string path, HttpMethod method,
         CancellationToken token)
     {
@@ -453,6 +460,29 @@ public sealed class NodeFileClient(IConfiguration configuration) : IDisposable
             if (cancellationToken.IsCancellationRequested) throw;
             return null;
         }
+    }
+
+    /// <summary>Asks the node to download one mod file from a CurseForge CDN address into the server's mods folder.</summary>
+    public async Task<HttpStatusCode> PullAsync(Guid nodeId, Guid serverId, string url, string fileName, long size, string? sha1,
+        CancellationToken cancellationToken)
+    {
+        var connection = GetConnection(nodeId);
+        if (connection is null) return HttpStatusCode.ServiceUnavailable;
+        var target = new Uri(connection.Origin, $"/v1/servers/{serverId:D}/files/pull");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(ModDownloadPolicy.TimeoutSeconds + 10));
+        using var request = new HttpRequestMessage(HttpMethod.Post, target) { Content = JsonContent.Create(new { url, fileName, size, sha1 }) };
+        try
+        {
+            using var response = await connection.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            return response.StatusCode switch
+            {
+                HttpStatusCode.Created or HttpStatusCode.Conflict or HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotFound or
+                HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.TooManyRequests or HttpStatusCode.GatewayTimeout => response.StatusCode,
+                _ => HttpStatusCode.BadGateway
+            };
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return HttpStatusCode.GatewayTimeout; }
     }
 
     public async Task<HttpStatusCode> EditTextAsync(Guid nodeId, Guid serverId, string path, string content, string sha256, CancellationToken token)

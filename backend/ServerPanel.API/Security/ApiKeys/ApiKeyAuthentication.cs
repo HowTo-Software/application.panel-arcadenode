@@ -31,6 +31,13 @@ public static class ApiKeyDefaults
         return header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..].Trim() : null;
     }
 
+    /// <summary>
+    /// The public identifier of the key presented in the request, read without touching the database, or <c>null</c>
+    /// for requests that carry no well-formed key. Used to give each key its own request budget.
+    /// </summary>
+    public static string? RateLimitKey(HttpContext context) =>
+        Bearer(context.Request) is { } token && ApiKeyTokens.TryParse(token) is { } parsed ? parsed.Identifier : null;
+
     /// <summary>Selects the API key scheme for tokens that start with an API key prefix; everything else is a session token.</summary>
     public static string SelectScheme(HttpContext context) =>
         Bearer(context.Request) is { } token && (token.StartsWith(ApiKeyTokens.PersonalPrefix, StringComparison.Ordinal) ||

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
@@ -158,6 +159,52 @@ public class ServersController : ControllerBase
 
         var updated = await _serverService.UpdateServerAsync(id, request);
         return updated is null ? NotFound() : await DescribeServerAsync(updated);
+    }
+
+    /// <summary>What an administrator can edit: the current image and variables, and the images the operator approved.</summary>
+    [HttpGet("{id:guid}/configuration")]
+    [Authorize(Roles = "Admin,SuperAdmin")]
+    [ApiKeyAccess(ApiResources.Servers, personal: false)]
+    public async Task<IActionResult> GetConfiguration(Guid id, [FromServices] ServerPanel.API.Data.PanelDbContext db,
+        [FromServices] DockerEnrollment enrollment)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var row = await db.Servers.AsNoTracking().Where(s => s.Id == id)
+            .Select(s => new { s.DockerImage, s.EnvironmentVariables, s.CpuSet }).SingleOrDefaultAsync();
+        if (row is null) return NotFound();
+        var environment = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(row.EnvironmentVariables ?? "{}") ?? new();
+        return Ok(new
+        {
+            row.DockerImage, environmentVariables = environment,
+            cpuCores = row.CpuSet is null ? Array.Empty<int>() : row.CpuSet.Split(',').Select(int.Parse).ToArray(),
+            approvedImages = enrollment.ApprovedImageNames(),
+        });
+    }
+
+    /// <summary>
+    /// Administrator reconfiguration: memory, CPU, ports and variables. The server must be stopped; its data volume is kept.
+    /// </summary>
+    [HttpPut("{id:guid}/configuration")]
+    [Authorize(Roles = "Admin,SuperAdmin")]
+    [ApiKeyAccess(ApiResources.Servers, personal: false)]
+    [ProducesResponseType(typeof(ServerDto), 200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(404)]
+    public async Task<IActionResult> Reconfigure(Guid id, [FromBody] ReconfigureServerRequest request,
+        [FromServices] IServiceScopeFactory scopes, CancellationToken token)
+    {
+        // The same lock as power and file changes: nobody can start the server while its container is being swapped.
+        await using var lockScope = scopes.CreateAsyncScope();
+        await using var lease = await lockScope.ServiceProvider.GetRequiredService<ServerOperationGate>().AcquireAsync(id, token);
+        try
+        {
+            var updated = await _serverService.ReconfigureServerAsync(id, request);
+            return updated is null ? NotFound() : await DescribeServerAsync(updated);
+        }
+        catch (System.ComponentModel.DataAnnotations.ValidationException error)
+        {
+            return BadRequest(new { message = error.Message });
+        }
     }
 
     /// <summary>

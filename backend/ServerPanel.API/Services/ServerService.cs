@@ -22,8 +22,9 @@ public class ServerService : IServerService
         PanelDbContext context, 
         IDockerService dockerService,
         ICartridgeService cartridgeService,
-        ILogger<ServerService> logger, DockerEnrollment enrollment, EggRuntimeProfiles eggRuntimes)
+        ILogger<ServerService> logger, DockerEnrollment enrollment, EggRuntimeProfiles eggRuntimes, DatabaseHostClient? databaseHost = null)
     {
+        _databaseHost = databaseHost;
         _context = context;
         _dockerService = dockerService;
         _cartridgeService = cartridgeService;
@@ -31,6 +32,8 @@ public class ServerService : IServerService
         _enrollment = enrollment;
         _eggRuntimes = eggRuntimes;
     }
+
+    private readonly DatabaseHostClient? _databaseHost;
 
     private static string GenerateServerIdentifier() => Guid.NewGuid().ToString("N")[..8];
 
@@ -238,6 +241,92 @@ public class ServerService : IServerService
         return await GetServerByIdAsync(id);
     }
 
+    public async Task<ServerDto?> ReconfigureServerAsync(Guid id, ReconfigureServerRequest request)
+    {
+        var server = await _context.Servers.Include(s => s.Allocations).SingleOrDefaultAsync(s => s.Id == id);
+        if (server is null) return null;
+        if (server.MigrationPending) throw new ValidationException("This server is reserved for a staged migration.");
+        if (server.Status is not (ServerStatus.Stopped or ServerStatus.Error))
+            throw new ValidationException("Stop the server before changing its configuration.");
+        if (string.IsNullOrWhiteSpace(server.ContainerId)) throw new ValidationException("This server has no container to reconfigure.");
+
+        var memory = request.MemoryLimit ?? server.MemoryLimit;
+        var cpu = request.CpuLimit ?? server.CpuLimit;
+        var port = request.Port ?? server.Port;
+        var current = server.AdditionalPorts is null ? [] : JsonSerializer.Deserialize<int[]>(server.AdditionalPorts) ?? [];
+        var secondary = request.AdditionalPorts ?? current;
+        SecurityLimits.Resources(memory, cpu, server.DiskLimit, port);
+        if (!SecurityLimits.ValidSecondaryPorts(port, secondary)) throw new ValidationException("Invalid secondary ports.");
+        SecurityLimits.EnvironmentVariables(request.EnvironmentVariables);
+        var image = string.IsNullOrWhiteSpace(request.DockerImage) ? server.DockerImage : request.DockerImage.Trim();
+        _enrollment.RequireImage(image);
+
+        var node = await _context.Nodes.SingleAsync(n => n.Id == server.NodeId);
+        var enrolled = _enrollment.RequireNode(node.DockerEndpoint);
+        _enrollment.RequireProvisioning(enrolled);
+        var cores = request.CpuCores ?? (server.CpuSet?.Split(',').Select(int.Parse).ToArray());
+        var cpuSet = SecurityLimits.CpuSet(cores, cpu, enrolled);
+
+        // The node must fit this server's new size next to all the others.
+        var others = await NodeResources.ReservedAsync(_context.Servers.Where(s => s.NodeId == node.Id && s.Id != server.Id));
+        if (!others.Reserve(memory, cpu, server.DiskLimit).Fits(node, enrolled))
+            throw DiagnosticLog.Mark(new ValidationException("Node capacity exceeded."), DiagnosticPoints.ServerAdmission);
+
+        var requested = secondary.Prepend(port).ToArray();
+        // Secondary ports of every server are also rows in Allocations, so this covers both kinds.
+        if (await _context.Servers.AnyAsync(s => s.NodeId == node.Id && s.Id != server.Id && requested.Contains(s.Port))
+            || await _context.Allocations.AnyAsync(a => a.NodeId == node.Id && requested.Contains(a.Port) && a.ServerId != null && a.ServerId != server.Id))
+            throw DiagnosticLog.Mark(new ValidationException("Port is already reserved on this node."), DiagnosticPoints.ServerAdmission);
+
+        // Edit the entity only after validation; the old values are kept to restore if Docker or the database refuses.
+        var before = (server.MemoryLimit, server.CpuLimit, server.CpuSet, server.Port, server.AdditionalPorts, server.EnvironmentVariables, server.DockerImage);
+        server.MemoryLimit = memory;
+        server.CpuLimit = cpu;
+        server.CpuSet = cpuSet;
+        server.DockerImage = image;
+        server.Port = port;
+        server.AdditionalPorts = secondary.Length == 0 ? null : JsonSerializer.Serialize(secondary);
+        if (request.EnvironmentVariables is not null) server.EnvironmentVariables = JsonSerializer.Serialize(request.EnvironmentVariables);
+
+        string newContainer;
+        try { newContainer = await _dockerService.BeginRecreateAsync(server); }
+        catch
+        {
+            (server.MemoryLimit, server.CpuLimit, server.CpuSet, server.Port, server.AdditionalPorts, server.EnvironmentVariables, server.DockerImage) = before;
+            throw;
+        }
+
+        try
+        {
+            server.ContainerId = newContainer;
+            node.ReservationVersion = Guid.NewGuid();
+            var wanted = secondary.ToHashSet();
+            foreach (var allocation in server.Allocations.Where(a => !wanted.Contains(a.Port)).ToList())
+            {
+                allocation.ServerId = null;
+                allocation.IsAssigned = false;
+            }
+            var held = server.Allocations.Where(a => a.ServerId == server.Id).Select(a => a.Port).ToHashSet();
+            var pool = await _context.Allocations.Where(a => a.NodeId == node.Id && a.IpAddress == enrolled.GameBindAddress &&
+                wanted.Contains(a.Port) && a.ServerId == null).ToDictionaryAsync(a => a.Port);
+            foreach (var wantedPort in wanted.Where(p => !held.Contains(p)))
+            {
+                var allocation = pool.GetValueOrDefault(wantedPort) ?? new Allocation { NodeId = node.Id, IpAddress = enrolled.GameBindAddress, Port = wantedPort };
+                allocation.IsAssigned = true;
+                server.Allocations.Add(allocation);
+            }
+            await DiagnosticLog.RunAsync(_logger, DiagnosticPoints.DatabaseWrite, () => _context.SaveChangesAsync());
+        }
+        catch
+        {
+            try { await _dockerService.RollbackRecreateAsync(server, newContainer); }
+            catch (Exception rollback) { _logger.LogError(rollback, "Could not restore the previous container of server {ServerId} after a failed save.", server.Id); }
+            throw;
+        }
+        await _dockerService.CommitRecreateAsync(server);
+        return await GetServerByIdAsync(id);
+    }
+
     public async Task<bool> DeleteServerAsync(Guid id)
     {
         var server = await _context.Servers.FindAsync(id);
@@ -248,6 +337,21 @@ public class ServerService : IServerService
         if (!string.IsNullOrEmpty(server.ContainerId))
         {
             await _dockerService.RemoveContainerAsync(server.Id);
+        }
+
+        // The databases live on another host, so the cascade in the panel database does not remove them.
+        var databases = await _context.ServerDatabases.Where(d => d.ServerId == server.Id).ToListAsync();
+        if (databases.Count > 0)
+        {
+            if (_databaseHost is { IsConfigured: true })
+            {
+                try { foreach (var database in databases) await _databaseHost.DropAsync(database.DatabaseName, database.Username, CancellationToken.None); }
+                catch (Exception error) when (error is MySqlConnector.MySqlException or TimeoutException)
+                {
+                    throw new ValidationException("The server's databases could not be deleted on the database host. Try again.");
+                }
+            }
+            else _logger.LogWarning("Server {ServerId} was deleted while the database host is not configured; its databases were left on the host.", server.Id);
         }
 
         var node = await _context.Nodes.FindAsync(server.NodeId);

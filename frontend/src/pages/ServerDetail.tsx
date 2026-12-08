@@ -29,8 +29,14 @@ import toast from 'react-hot-toast'
 import { AxiosError } from 'axios'
 import { serverService } from '@/services/api'
 import { ServerSchedules } from '@/components/ServerSchedules'
+import { ServerDatabases } from '@/components/ServerDatabases'
+import { ServerActivity } from '@/components/ServerActivity'
+import { ServerLogReport } from '@/components/ServerLogReport'
 import { ServerAssistant } from '@/components/ServerAssistant'
+import { ServerReinstall } from '@/components/ServerReinstall'
+import { ServerResourcesPanel } from '@/components/ServerResourcesPanel'
 import { ServerMods } from '@/components/ServerMods'
+import { ServerMinecraftMods } from '@/components/ServerMinecraftMods'
 import { useAuthStore } from '@/stores/authStore'
 import { getErrorMessage } from '@/lib/errorHandler'
 import { useLiveConsole } from '@/lib/useLiveConsole'
@@ -46,7 +52,7 @@ const ServerBackups = lazy(() => import('@/components/ServerBackups'))
 const ServerFiles = lazy(() => import('@/components/ServerFiles'))
 const ServerMembers = lazy(() => import('@/components/ServerMembers'))
 
-type Tab = 'console' | 'stats' | 'files' | 'backups' | 'schedules' | 'mods' | 'assistant' | 'settings' | 'members'
+type Tab = 'console' | 'stats' | 'files' | 'backups' | 'schedules' | 'mods' | 'assistant' | 'settings' | 'members' | 'activity' | 'databases'
 function serverAccessEnded(error: unknown) {
   const status = error instanceof AxiosError ? error.response?.status : undefined
   return status === 401 || status === 403 || status === 404
@@ -178,9 +184,11 @@ export default function ServerDetail() {
     files: can('file.read') || can('file.read-content') || can('file.create') || can('file.update') || can('file.archive') || can('file.delete'),
     backups: can('backup.read') || can('backup.create'),
     schedules: can('schedule.read') || can('schedule.create'),
-    mods: !!server && /zomboid/i.test(server.dockerImage) && (isAdmin || user?.id === server.ownerId),
+    mods: !!server && /zomboid|minecraft/i.test(server.dockerImage) && (isAdmin || user?.id === server.ownerId),
     assistant: can('integration.ai'),
     settings: can('settings.rename'),
+    databases: !!server && (isAdmin || user?.id === server.ownerId),
+    activity: !!server && (isAdmin || user?.id === server.ownerId),
     members: can('user.read') || can('user.create') || can('user.update') || can('user.delete'),
   }
   const tab = accessibleTabs[requestedTab] ? requestedTab : 'stats'
@@ -304,6 +312,8 @@ export default function ServerDetail() {
     { id: 'assistant', name: t('Assistente'), icon: ChatBubbleLeftRightIcon },
     { id: 'settings', name: t('Configurações'), icon: Cog6ToothIcon },
     { id: 'members', name: t('Membros'), icon: UserGroupIcon },
+    { id: 'databases', name: t('Bancos de dados'), icon: CircleStackIcon },
+    { id: 'activity', name: t('Atividade'), icon: ClockIcon },
   ] as const
   const startedAt = stats?.startedAt ?? server.lastStartedAt
   const uptimeMinutes =
@@ -624,7 +634,11 @@ export default function ServerDetail() {
             </section>
           )}
           {tab === 'settings' && (
-            <ServerSettings key={server.id} server={server} />
+            <>
+              <ServerSettings key={server.id} server={server} />
+              {isAdmin && <ServerResourcesPanel key={`res-${server.id}`} server={server} />}
+              {(isAdmin || user?.id === server.ownerId) && <ServerReinstall key={`re-${server.id}`} server={server} />}
+            </>
           )}
           {accessibleTabs.files && (tab === 'files' || openedFileServer === server.id) && (
             <div hidden={tab !== 'files'}>
@@ -640,9 +654,16 @@ export default function ServerDetail() {
                 canCreate={!server.isSuspended && server.status === 'Stopped' && !!server.containerId} />
             </Suspense>
           )}
+          {tab === 'databases' && <ServerDatabases key={server.id} server={server} />}
+          {tab === 'activity' && <ServerActivity key={server.id} serverId={server.id} isAdmin={isAdmin} />}
           {tab === 'schedules' && <ServerSchedules key={server.id} serverId={server.id} permissions={permissions} />}
-          {tab === 'mods' && <ServerMods server={server} />}
-          {tab === 'assistant' && <ServerAssistant server={server} />}
+          {tab === 'mods' && (/minecraft/i.test(server.dockerImage) ? <ServerMinecraftMods server={server} /> : <ServerMods server={server} />)}
+          {tab === 'assistant' && (
+            <div className="space-y-5">
+              {/zomboid/i.test(server.dockerImage) && (isAdmin || user?.id === server.ownerId) && <ServerLogReport server={server} />}
+              <ServerAssistant server={server} />
+            </div>
+          )}
           {tab === 'members' && <Suspense fallback={<p role="status">{t('Carregando membros…')}</p>}>
             <ServerMembers key={server.id} serverId={server.id} sharedPermissions={permissions} />
           </Suspense>}

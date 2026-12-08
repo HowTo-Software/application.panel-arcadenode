@@ -158,6 +158,29 @@ public static class Runner
                 }
             });
 
+            await Check("A host reservation shrinks the capacity servers can use and cannot exceed the node or squeeze out reserved servers", async () =>
+            {
+                var path = $"/api/nodes/{fixture.SecondNodeId}";
+                try
+                {
+                    using var reserved = await admin.PutAsJsonAsync(path, new { totalMemory = 8192, totalDisk = 65536, reservedMemory = 2048, reservedDisk = 4096 });
+                    Assert(reserved.IsSuccessStatusCode, "A valid host reservation was refused");
+                    var node = await reserved.Content.ReadFromJsonAsync<JsonElement>();
+                    Assert(node.GetProperty("memoryCapacity").GetInt64() == 6144 && node.GetProperty("diskCapacity").GetInt64() == 61440,
+                        "The host reservation was not taken off the capacity");
+                    using var tooBig = await admin.PutAsJsonAsync(path, new { reservedMemory = 9000 });
+                    Assert(tooBig.StatusCode == HttpStatusCode.BadRequest, "A reservation larger than the node was accepted");
+                    using var negative = await admin.PutAsJsonAsync(path, new { reservedDisk = -1 });
+                    Assert(negative.StatusCode == HttpStatusCode.BadRequest, "A negative reservation was accepted");
+                    using var squeeze = await admin.PutAsJsonAsync(path, new { reservedMemory = 8000 });
+                    Assert(squeeze.StatusCode == HttpStatusCode.BadRequest, "A reservation squeezed out the servers already placed on the node");
+                }
+                finally
+                {
+                    using var restored = await admin.PutAsJsonAsync(path, new { totalMemory = 65536, totalDisk = 524288, reservedMemory = 0, reservedDisk = 0 });
+                    Assert(restored.IsSuccessStatusCode, "Could not restore the node fixture settings");
+                }
+            });
             await Check("Anonymous requests cannot access servers", async () =>
                 Assert((await anonymous.GetAsync("/api/servers")).StatusCode == HttpStatusCode.Unauthorized, "Anonymous server access allowed"));
             await Check("Linux memory and CPU counters are interpreted separately from block I/O", async () =>
@@ -3070,6 +3093,283 @@ public static class Runner
                 Assert(!fixture.DiagnosticLogs.Entries.Any(entry => entry.Text.Contains(secret) || entry.HasException), "Daemon exception details leaked to diagnostics");
                 Assert(!body.ToString().Contains(secret), "Daemon secret leaked to response");
             });
+            await Check("One address cannot lock an account out for the owner's own address", () =>
+            {
+                using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+                var throttle = new ServerPanel.API.Security.LoginThrottle(cache);
+                var account = Guid.NewGuid();
+                for (var attempt = 0; attempt < ServerPanel.API.Security.LoginThrottle.MaxFailuresPerAddress; attempt++) throttle.RecordFailure(account, "203.0.113.9");
+                Assert(throttle.IsBlocked(account, "203.0.113.9"), "The guessing address was not blocked");
+                Assert(!throttle.IsBlocked(account, "198.51.100.7"), "Another address was blocked by someone else's failures");
+                Assert(!throttle.IsBlocked(Guid.NewGuid(), "203.0.113.9"), "The block leaked to another account");
+                throttle.Clear(account, "203.0.113.9");
+                Assert(!throttle.IsBlocked(account, "203.0.113.9"), "A successful login did not clear the block");
+                return Task.CompletedTask;
+            });
+            await Check("Zomboid log analysis blames the mod in the stack, counts duplicated errors once and spares the base game", () =>
+            {
+                string[] log =
+                [
+                    "[27-11-26 12:00:00.000] ERROR: General      f:10 st:1 at KahluaThread.flushErrorMessage      > -------------------------------------------------------------",
+                    "attempted index: selected of non-table: null.",
+                    "[27-11-26 12:00:00.001] ERROR: General      f:10 st:1 at KahluaThread.flushErrorMessage      > dumping Lua stack trace",
+                    "-----------------------------------------",
+                    "STACK TRACE",
+                    "-----------------------------------------",
+                    "	Lua((MOD:Example Mod)).draw(Example.lua:80)",
+                    "	Lua(Vanilla).prerender(ISScrollingListBox.lua:527).",
+                    "[27-11-26 12:00:00.002] ERROR: General      f:10 st:1> Lua((MOD:Example Mod)).draw> Exception thrown",
+                    "	java.lang.RuntimeException: attempted index: selected of non-table: null at KahluaThread.tableget(KahluaThread.java:1430).",
+                    "[27-11-26 12:00:01.000] ERROR: General      f:11 st:1 at KahluaThread.flushErrorMessage      > -------------------------------------------------------------",
+                    "attempted index: selected of non-table: null.",
+                    "[27-11-26 12:00:01.001] ERROR: General      f:11 st:1 at KahluaThread.flushErrorMessage      > dumping Lua stack trace",
+                    "STACK TRACE",
+                    "	Lua((MOD:Example Mod)).draw(Example.lua:80)",
+                    "[27-11-26 12:00:02.000] ERROR: General      f:12 st:1 at KahluaThread.flushErrorMessage      > -------------------------------------------------------------",
+                    "attempted index: x of non-table: null.",
+                    "[27-11-26 12:00:02.001] ERROR: General      f:12 st:1 at KahluaThread.flushErrorMessage      > dumping Lua stack trace",
+                    "STACK TRACE",
+                    "	Lua(Vanilla).render(ISPanel.lua:9)",
+                    "[27-11-26 12:00:03.000] WARN : Lua          f:0 at Lua((MOD:Other Mod)).setup     > require(\"Missing/Thing\") failed.",
+                ];
+                var report = ServerPanel.API.Services.Assistant.ZomboidLogAnalyzer.Analyze(log);
+                var example = report.Mods.Single(mod => mod.Mod == "Example Mod");
+                Assert(example.Occurrences == 2 && example.Issues.Count == 1 && example.Issues[0].Line == 80, "The mod error was not grouped and counted once per occurrence");
+                Assert(report.Vanilla?.Occurrences == 1 && report.Mods.All(mod => mod.Mod != "(vanilla)"), "A base game stack was blamed on a mod");
+                var other = report.Mods.Single(mod => mod.Mod == "Other Mod");
+                Assert(ServerPanel.API.Services.Assistant.ZomboidLogAnalyzer.Recommend(other) == "check_dependencies", "A missing require did not point to dependencies");
+                return Task.CompletedTask;
+            });
+            await Check("The Umbrella index describes known API names, reports unknown ones and ignores a missing folder", () =>
+            {
+                var dir = Path.Combine(Path.GetTempPath(), "umbrella-probe-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dir);
+                try
+                {
+                    File.WriteAllLines(Path.Combine(dir, "Panel.lua"), [
+                        "---@class ISPanelProbe : ISUIElement",
+                        "---@field selected integer",
+                        "ISPanelProbe = {}",
+                        "---@param x integer",
+                        "---@return number",
+                        "function ISPanelProbe:getBottomProbe(x) end",
+                    ]);
+                    var settings = new Dictionary<string, string?> { ["Umbrella:Path"] = dir };
+                    var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+                    var index = new ServerPanel.API.Services.Assistant.UmbrellaIndex(config, Microsoft.Extensions.Logging.Abstractions.NullLogger<ServerPanel.API.Services.Assistant.UmbrellaIndex>.Instance);
+                    var text = index.Describe(["getBottomProbe", "selected", "nothing_here_xyz"]);
+                    Assert(text.Contains("ISPanelProbe:getBottomProbe(x)", StringComparison.Ordinal) && text.Contains("return number", StringComparison.Ordinal), "A documented function was not described");
+                    Assert(text.Contains("ISPanelProbe.selected: integer", StringComparison.Ordinal), "A field was not described");
+                    Assert(text.Contains("nothing_here_xyz: not found", StringComparison.Ordinal), "An unknown name was not reported as unknown");
+                    var empty = new ServerPanel.API.Services.Assistant.UmbrellaIndex(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), Microsoft.Extensions.Logging.Abstractions.NullLogger<ServerPanel.API.Services.Assistant.UmbrellaIndex>.Instance);
+                    Assert(empty.Describe(["selected"]) == "", "An unconfigured index returned text");
+                }
+                finally { Directory.Delete(dir, true); }
+                return Task.CompletedTask;
+            });
+            await Check("The Umbrella updater installs a new commit in one step, ignores unsafe zip entries and keeps the old version when the download fails", async () =>
+            {
+                var dir = Path.Combine(Path.GetTempPath(), "umbrella-update-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    var shaOne = new string('a', 40);
+                    var shaTwo = new string('b', 40);
+                    var current = shaOne;
+                    var broken = false;
+                    byte[] BuildZip(string marker)
+                    {
+                        using var memory = new MemoryStream();
+                        using (var zip = new System.IO.Compression.ZipArchive(memory, System.IO.Compression.ZipArchiveMode.Create, true))
+                        {
+                            void Add(string name, string text) { using var writer = new StreamWriter(zip.CreateEntry(name).Open()); writer.Write(text); }
+                            Add("Umbrella-x/library/lua/Good.lua", $"---@class ProbeGood{marker}" + Environment.NewLine + $"function ProbeGood{marker}:ping() end" + Environment.NewLine);
+                            Add("Umbrella-x/library/../../escape.lua", "evil");
+                            Add("Umbrella-x/README.md", "not a stub");
+                            Add("Umbrella-x/library/notes.txt", "not lua");
+                        }
+                        return memory.ToArray();
+                    }
+                    var handler = new ProbeHandler(request =>
+                    {
+                        var url = request.RequestUri!.ToString();
+                        if (broken && url.Contains("codeload", StringComparison.Ordinal)) return new HttpResponseMessage(System.Net.HttpStatusCode.BadGateway);
+                        if (url.Contains("api.github.com", StringComparison.Ordinal)) return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(current) };
+                        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(BuildZip(url.EndsWith(shaOne, StringComparison.Ordinal) ? "One" : "Two")) };
+                    });
+                    using var client = new HttpClient(handler);
+                    var settings = new Dictionary<string, string?> { ["Umbrella:Path"] = dir };
+                    var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+                    var index = new ServerPanel.API.Services.Assistant.UmbrellaIndex(config, Microsoft.Extensions.Logging.Abstractions.NullLogger<ServerPanel.API.Services.Assistant.UmbrellaIndex>.Instance);
+                    Assert(await ServerPanel.API.Services.Assistant.UmbrellaUpdater.UpdateAsync(client, dir, "PZ-Umbrella/Umbrella", "main", CancellationToken.None), "The first version was not installed");
+                    Assert(index.Version == shaOne && index.Describe(["ping"]).Contains("ProbeGoodOne", StringComparison.Ordinal), "The index did not read the installed version");
+                    Assert(!File.Exists(Path.Combine(dir, "escape.lua")) && !File.Exists(Path.Combine(Path.GetDirectoryName(dir)!, "escape.lua")), "A zip entry escaped the folder");
+                    Assert(!File.Exists(Path.Combine(dir, "versions", shaOne, "library", "notes.txt")), "A non-Lua file was extracted");
+                    Assert(!await ServerPanel.API.Services.Assistant.UmbrellaUpdater.UpdateAsync(client, dir, "PZ-Umbrella/Umbrella", "main", CancellationToken.None), "An unchanged commit was installed again");
+                    current = shaTwo; broken = true;
+                    var failed = false;
+                    try { await ServerPanel.API.Services.Assistant.UmbrellaUpdater.UpdateAsync(client, dir, "PZ-Umbrella/Umbrella", "main", CancellationToken.None); } catch (HttpRequestException) { failed = true; }
+                    index.Invalidate();
+                    Assert(failed && index.Version == shaOne && Directory.GetDirectories(Path.Combine(dir, "versions")).Length == 1, "A failed download changed the version in use or left files behind");
+                    broken = false;
+                    Assert(await ServerPanel.API.Services.Assistant.UmbrellaUpdater.UpdateAsync(client, dir, "PZ-Umbrella/Umbrella", "main", CancellationToken.None), "The new commit was not installed");
+                    index.Invalidate();
+                    Assert(index.Version == shaTwo && index.Describe(["ping"]).Contains("ProbeGoodTwo", StringComparison.Ordinal), "The index did not switch to the new version");
+                }
+                finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+            });
+            await Check("mod.info details give the id, the name and the requirements, and refuse files without a valid id", () =>
+            {
+                var text = string.Join(Environment.NewLine, "name=Example Mod", "id=ExampleMod", "require=LibA, LibB", "description=x");
+                var info = ServerPanel.API.Services.Mods.ZomboidModIds.ParseModInfoDetails(System.Text.Encoding.UTF8.GetBytes(text));
+                Assert(info is not null && info.Id == "ExampleMod" && info.Name == "Example Mod" && info.Require.SequenceEqual(["LibA", "LibB"]), "mod.info was not read");
+                Assert(ServerPanel.API.Services.Mods.ZomboidModIds.ParseModInfoDetails(System.Text.Encoding.UTF8.GetBytes("name=No id here")) is null, "A file without an id was accepted");
+                Assert(ServerPanel.API.Services.Mods.ZomboidModIds.ParseModInfoDetails(System.Text.Encoding.UTF8.GetBytes("id=Bad;Id")) is null, "An id with a semicolon was accepted");
+                return Task.CompletedTask;
+            });
+            await Check("Provisioning keys order from the plan catalog only, are idempotent per external id, see only their own orders and cancel before delete", async () =>
+            {
+                string ownerEmail;
+                using (var scope = fixture.Services.CreateScope())
+                {
+                    var db = scope.ServiceProvider.GetRequiredService<PanelDbContext>();
+                    ownerEmail = (await db.Users.AsNoTracking().SingleAsync(u => u.Id == fixture.OwnerId)).Email;
+                }
+                var plan = new { code = "mc-small", name = "Minecraft small", cartridgeId = "minecraft-java", memoryLimit = 2048, cpuLimit = 100, diskLimit = 10240, isActive = true };
+                var planByUser = await Call("POST", "/api/admin/plans", ownerSession, plan);
+                Assert(planByUser.Status is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized, $"A regular user created a plan ({(int)planByUser.Status})");
+                Assert((await Call("POST", "/api/admin/plans", adminSession, new { code = "Bad Code", name = "x", cartridgeId = "minecraft-java", memoryLimit = 2048, cpuLimit = 100, diskLimit = 10240 })).Status == HttpStatusCode.BadRequest, "An invalid plan code was accepted");
+                Assert((await Call("POST", "/api/admin/plans", adminSession, new { code = "both", name = "x", cartridgeId = "minecraft-java", eggId = Guid.NewGuid(), memoryLimit = 2048, cpuLimit = 100, diskLimit = 10240 })).Status == HttpStatusCode.BadRequest, "A plan with an egg and a cartridge was accepted");
+                Assert((await Call("POST", "/api/admin/plans", adminSession, plan)).Status == HttpStatusCode.OK, "The plan was not created");
+                Assert((await Call("POST", "/api/admin/plans", adminSession, plan)).Status == HttpStatusCode.Conflict, "A duplicate plan code was accepted");
+
+                async Task<string> KeyAsync(string name, Dictionary<string, string> permissions)
+                {
+                    var (status, body) = await Call("POST", "/api/admin/api-keys", adminSession, new { name, permissions });
+                    Assert(status == HttpStatusCode.OK, "The provisioning key was not created");
+                    return JsonDocument.Parse(body).RootElement.GetProperty("token").GetString()!;
+                }
+                var site = await KeyAsync("site", new() { ["provisioning"] = "write" });
+                var otherSite = await KeyAsync("other site", new() { ["provisioning"] = "write" });
+                var readOnly = await KeyAsync("viewer", new() { ["provisioning"] = "read" });
+                var serversKey = await KeyAsync("servers only", new() { ["servers"] = "write" });
+
+                var order = new { externalId = "order-1001", planCode = "mc-small", ownerEmail, name = "Customer world" };
+                Assert((await Call("POST", "/api/provisioning/servers", serversKey, order)).Status == HttpStatusCode.Forbidden, "A key without the provisioning resource ordered a server");
+                Assert((await Call("POST", "/api/provisioning/servers", readOnly, order)).Status == HttpStatusCode.Forbidden, "A read-only provisioning key ordered a server");
+                Assert((await Call("POST", "/api/provisioning/servers", adminSession, order)).Status == HttpStatusCode.Forbidden, "A signed-in session used the provisioning API");
+                Assert((await Call("POST", "/api/provisioning/servers", site, new { order.externalId, planCode = "nope", order.ownerEmail, order.name })).Status == HttpStatusCode.NotFound, "An unknown plan was accepted");
+                Assert((await Call("POST", "/api/provisioning/servers", site, new { order.externalId, order.planCode, ownerEmail = "nobody@example.test", order.name })).Status == HttpStatusCode.UnprocessableEntity, "An unknown owner was accepted");
+                Assert((await Call("POST", "/api/provisioning/servers", site, new { externalId = "bad id!", order.planCode, order.ownerEmail, order.name })).Status == HttpStatusCode.BadRequest, "A malformed external id was accepted");
+
+                var created = await Call("POST", "/api/provisioning/servers", site, order);
+                Assert(created.Status == HttpStatusCode.Created, $"The order was not created ({(int)created.Status}: {created.Body})");
+                var firstId = JsonDocument.Parse(created.Body).RootElement.GetProperty("server").GetProperty("id").GetGuid();
+                var again = await Call("POST", "/api/provisioning/servers", site, order);
+                Assert(again.Status == HttpStatusCode.OK && JsonDocument.Parse(again.Body).RootElement.GetProperty("server").GetProperty("id").GetGuid() == firstId, "Repeating an order did not return the same server");
+                Assert((await Call("POST", "/api/provisioning/servers", site, new { order.externalId, planCode = "other", order.ownerEmail, order.name })).Status is HttpStatusCode.Conflict or HttpStatusCode.NotFound, "Reusing an external id for another plan was accepted");
+                using (var scope = fixture.Services.CreateScope())
+                {
+                    var db = scope.ServiceProvider.GetRequiredService<PanelDbContext>();
+                    Assert(await db.Servers.CountAsync(s => s.Name == "Customer world") == 1, "A repeated order created a second server");
+                }
+
+                Assert((await Call("GET", "/api/provisioning/servers/order-1001", otherSite)).Status == HttpStatusCode.NotFound, "A key saw an order made by another key");
+                Assert((await Call("POST", "/api/provisioning/servers/order-1001/cancel", otherSite)).Status == HttpStatusCode.NotFound, "A key cancelled an order made by another key");
+                Assert((await Call("GET", "/api/provisioning/servers/order-1001", readOnly)).Status == HttpStatusCode.NotFound, "A key saw an order made by another key");
+                Assert((await Call("DELETE", "/api/provisioning/servers/order-1001", site)).Status == HttpStatusCode.Conflict, "An order was deleted without being cancelled");
+                var cancelled = await Call("POST", "/api/provisioning/servers/order-1001/cancel", site);
+                Assert(cancelled.Status == HttpStatusCode.OK && JsonDocument.Parse(cancelled.Body).RootElement.GetProperty("state").GetString() == "cancelled", "The order was not cancelled");
+                var shown = JsonDocument.Parse((await Call("GET", "/api/provisioning/servers/order-1001", site)).Body).RootElement.GetProperty("server");
+                Assert(shown.GetProperty("isSuspended").GetBoolean(), "A cancelled order was not suspended");
+                var removed = await Call("DELETE", "/api/provisioning/servers/order-1001", site);
+                Assert(removed.Status == HttpStatusCode.NoContent, $"A cancelled order was not deleted ({(int)removed.Status}: {removed.Body})");
+                Assert((await Call("GET", "/api/provisioning/servers/order-1001", site)).Status == HttpStatusCode.NotFound, "A deleted order is still visible");
+            });
+            await Check("Repeated failure logs are capped per place and minute and say so once", () =>
+            {
+                var place = "probe:" + Guid.NewGuid().ToString("N");
+                var limit = ServerPanel.API.Diagnostics.DiagnosticLog.MaximumLinesPerMinute;
+                var written = 0;
+                var announcements = 0;
+                for (var index = 0; index < limit * 3; index++)
+                {
+                    if (ServerPanel.API.Diagnostics.DiagnosticLog.ShouldWrite(place, 1000, out var announce)) written++;
+                    if (announce) announcements++;
+                }
+                Assert(written == limit && announcements == 1, $"The log cap wrote {written} lines and announced {announcements} times");
+                Assert(ServerPanel.API.Diagnostics.DiagnosticLog.ShouldWrite(place, 1001, out _), "The log cap did not reset in the next minute");
+                return Task.CompletedTask;
+            });
+            await Check("Server activity shows changes to the owner and administrators only, and hides addresses from the owner", async () =>
+            {
+                var rename = await owner.PutAsJsonAsync($"/api/servers/{fixture.ServerId}", new { name = "Activity probe", description = "x" });
+                Assert(rename.IsSuccessStatusCode, "The rename for the activity probe failed");
+                string body = "";
+                for (var attempt = 0; attempt < 20 && !body.Contains("Activity", StringComparison.Ordinal) && !body.Contains("\"method\":\"PUT\""); attempt++)
+                {
+                    using var read = await owner.GetAsync($"/api/servers/{fixture.ServerId}/activity");
+                    Assert(read.IsSuccessStatusCode, "The owner could not read the server activity");
+                    body = await read.Content.ReadAsStringAsync();
+                    if (!body.Contains("\"method\":\"PUT\"")) await Task.Delay(100);
+                }
+                Assert(body.Contains("\"method\":\"PUT\""), "The change was not listed in the server activity");
+                Assert(body.Contains("\"ipAddress\":null"), "The owner saw source addresses");
+                using var foreign = await other.GetAsync($"/api/servers/{fixture.ServerId}/activity");
+                Assert(foreign.StatusCode == HttpStatusCode.Forbidden, "A foreign account read the server activity");
+                using var adminRead = await admin.GetAsync($"/api/servers/{fixture.ServerId}/activity");
+                Assert(adminRead.IsSuccessStatusCode, "The administrator could not read the server activity");
+            });
+            await Check("Panel settings are validated, stored and limited to super administrators", async () =>
+            {
+                using var denied = await owner.GetAsync("/api/admin/settings");
+                Assert(denied.StatusCode == HttpStatusCode.Forbidden, "A normal user read the panel settings");
+                using var deniedWrite = await owner.PutAsJsonAsync("/api/admin/settings/audit.retentionDays", new { value = 30 });
+                Assert(deniedWrite.StatusCode == HttpStatusCode.Forbidden, "A normal user changed a panel setting");
+                using var tooLow = await admin.PutAsJsonAsync("/api/admin/settings/audit.retentionDays", new { value = 1 });
+                Assert(tooLow.StatusCode == HttpStatusCode.BadRequest, "A retention below the minimum was accepted");
+                using var unknown = await admin.PutAsJsonAsync("/api/admin/settings/made.up", new { value = 5 });
+                Assert(unknown.StatusCode == HttpStatusCode.NotFound, "An undeclared setting was accepted");
+                using var saved = await admin.PutAsJsonAsync("/api/admin/settings/audit.retentionDays", new { value = 45 });
+                Assert(saved.StatusCode == HttpStatusCode.NoContent, "A valid setting was refused");
+                var listing = await admin.GetStringAsync("/api/admin/settings");
+                Assert(listing.Contains("\"value\":45") && listing.Contains("\"default\":180"), "The stored setting was not listed");
+            });
+            await Check("Reinstall is limited to the owner and demands the server name before deleting files", async () =>
+            {
+                var path = $"/api/servers/{fixture.ServerId}/reinstall";
+                using var foreign = await other.PostAsJsonAsync(path, new { wipeData = false });
+                Assert(foreign.StatusCode == HttpStatusCode.Forbidden, "A foreign account reinstalled a server");
+                using var unconfirmed = await owner.PostAsJsonAsync(path, new { wipeData = true });
+                Assert(unconfirmed.StatusCode == HttpStatusCode.BadRequest, "Files could be wiped without confirming the server name");
+                using var wrongName = await owner.PostAsJsonAsync(path, new { wipeData = true, confirm = "not the name" });
+                Assert(wrongName.StatusCode == HttpStatusCode.BadRequest, "A wrong confirmation wiped the files");
+            });
+            await Check("Server databases belong to the owner, need a configured host and never expose a stored password", async () =>
+            {
+                var path = $"/api/servers/{fixture.ServerId}/databases";
+                using var foreign = await other.GetAsync(path);
+                Assert(foreign.StatusCode == HttpStatusCode.Forbidden, "A foreign account listed server databases");
+                using var foreignCreate = await other.PostAsync(path, null);
+                Assert(foreignCreate.StatusCode == HttpStatusCode.Forbidden, "A foreign account created a server database");
+                var listing = await owner.GetStringAsync(path);
+                Assert(listing.Contains("\"configured\":false") && !listing.Contains("assword"), "The listing exposed a password or hid that no host is configured");
+                using var create = await owner.PostAsync(path, null);
+                Assert(create.StatusCode == HttpStatusCode.ServiceUnavailable, "A database was created without a database host");
+                using var rotate = await owner.PostAsync($"{path}/{Guid.NewGuid()}/rotate-password", null);
+                Assert(rotate.StatusCode == HttpStatusCode.ServiceUnavailable, "A password was rotated without a database host");
+            });
+            await Check("Log analysis in the assistant needs a Zomboid server and the owner, and sends nothing to the model otherwise", async () =>
+            {
+                // The assistant limiter allows 5 requests a minute per address and the checks above used them.
+                await Task.Delay(TimeSpan.FromSeconds(62));
+                var path = $"/api/servers/{fixture.ServerId}/assistant/stream";
+                var before = fixture.AssistantRequests.Count;
+                using var foreign = await other.PostAsJsonAsync(path, new { question = "why does it crash?", includeLogAnalysis = true });
+                Assert(foreign.StatusCode == HttpStatusCode.Forbidden, "A foreign account asked for a log analysis");
+                using var notZomboid = await owner.PostAsJsonAsync(path, new { question = "why does it crash?", includeLogAnalysis = true });
+                Assert(notZomboid.StatusCode == HttpStatusCode.Conflict, "A log analysis was attempted on a server that is not Project Zomboid");
+                Assert(fixture.AssistantRequests.Count == before, "A refused log analysis still reached the model");
+            });
             await Check("Changing a password revokes the old JWT immediately", async () =>
             {
                 var response = await owner.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = Password, newPassword = "NewSynthetic456!" });
@@ -3209,4 +3509,10 @@ public static class Runner
         try { action(); } catch (T) { return; }
         throw new InvalidOperationException($"Expected {typeof(T).Name}");
     }
+}
+
+
+internal sealed class ProbeHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(respond(request));
 }

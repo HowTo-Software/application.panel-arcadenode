@@ -486,6 +486,51 @@ internal static class NodeProgram
             });
         });
 
+        // Downloads one mod file from a CurseForge CDN address straight into the server's mods folder.
+        using var pullClient = new HttpClient(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false, UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(5)
+        }) { Timeout = Timeout.InfiniteTimeSpan };
+        using var pullSlots = new SemaphoreSlim(2, 2);
+        app.MapPost("/v1/servers/{id:guid}/files/pull", async (Guid id, PullRequest request, HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (!context.Request.IsHttps || !IsApproved(context.Connection.ClientCertificate))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!uploadsEnabled) return Results.StatusCode(StatusCodes.Status405MethodNotAllowed);
+            if (!ModDownloadPolicy.IsTrustedUrl(request.Url) || !ModDownloadPolicy.IsValidFileName(request.FileName) ||
+                request.Size is <= 0 or > ModDownloadPolicy.MaximumBytes ||
+                (request.Sha1 is not null && (request.Sha1.Length != 40 || !request.Sha1.All(char.IsAsciiHexDigit))))
+                return Results.BadRequest();
+            using var lease = volumes.Open(id);
+            if (lease is null) return Results.NotFound();
+            if (!pullSlots.Wait(0)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            timeout.CancelAfter(TimeSpan.FromSeconds(ModDownloadPolicy.TimeoutSeconds));
+            try
+            {
+                using var response = await pullClient.GetAsync(request.Url, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return Results.StatusCode(StatusCodes.Status502BadGateway);
+                if (!response.IsSuccessStatusCode) return Results.StatusCode(StatusCodes.Status502BadGateway);
+                // The size the panel read from CurseForge must be what the CDN announces.
+                if (response.Content.Headers.ContentLength != request.Size) return Results.StatusCode(StatusCodes.Status422UnprocessableEntity);
+                try { await lease.Volume.CreateDirectoryAsync(ModDownloadPolicy.Directory, timeout.Token); }
+                catch (IOException) { /* an existing folder is what we want; real failures surface on the write below */ }
+                await using var body = await response.Content.ReadAsStreamAsync(timeout.Token);
+                return await lease.Volume.PullNewAsync($"{ModDownloadPolicy.Directory}/{request.FileName}", body, request.Size, request.Sha1?.ToLowerInvariant(), timeout.Token)
+                    ? Results.StatusCode(StatusCodes.Status201Created) : Results.Conflict();
+            }
+            catch (InvalidDataException) { return Results.StatusCode(StatusCodes.Status422UnprocessableEntity); }
+            catch (ArgumentException) { return Results.BadRequest(); }
+            catch (Exception error) when (error is HttpRequestException or EndOfStreamException) { return Results.StatusCode(StatusCodes.Status502BadGateway); }
+            catch (IOException) { return Results.StatusCode(StatusCodes.Status422UnprocessableEntity); }
+            catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+            {
+                return Results.StatusCode(StatusCodes.Status504GatewayTimeout);
+            }
+            finally { pullSlots.Release(); }
+        });
         IResult ListDirectory(Guid id, string? path, string? cursor, string? filter, HttpContext context)
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -581,10 +626,68 @@ internal static class NodeProgram
                 }
             }
         });
+        // The last bytes of a file, for logs that are too big to download whole. The first line may be cut by the reader.
+        app.MapGet("/v1/servers/{id:guid}/files/tail", async Task<IResult> (Guid id, string path, int? bytes, HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers.XContentTypeOptions = "nosniff";
+            if (!context.Request.IsHttps || !IsApproved(context.Connection.ClientCertificate))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            using var lease = volumes.Open(id);
+            if (lease is null) return Results.NotFound();
+            FileStream file;
+            try { file = lease.Volume.OpenRead(path); }
+            catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException) { return Results.NotFound(); }
+            await using (file)
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+                deadline.CancelAfter(TimeSpan.FromSeconds(GameFileTransfer.DownloadTimeoutSeconds));
+                try
+                {
+                    var wanted = Math.Clamp(bytes ?? 2 * 1024 * 1024, 1, 4 * 1024 * 1024);
+                    var count = Math.Min(file.Length, wanted);
+                    file.Seek(file.Length - count, SeekOrigin.Begin);
+                    context.Response.ContentLength = count;
+                    context.Response.ContentType = "application/octet-stream";
+                    await GameFileTransfer.CopyExactlyAsync(file, context.Response.Body, count, deadline.Token);
+                    return Results.Empty;
+                }
+                catch (Exception error) when (error is IOException or OperationCanceledException)
+                {
+                    if (context.Response.HasStarted || context.RequestAborted.IsCancellationRequested) { context.Abort(); return Results.Empty; }
+                    context.Response.ContentLength = null;
+                    context.Response.ContentType = null;
+                    return Results.StatusCode(error is OperationCanceledException ? StatusCodes.Status504GatewayTimeout : StatusCodes.Status422UnprocessableEntity);
+                }
+            }
+        });
+        // Abandoned upload sessions keep a sparse staging file that counts against the quota. Sweep them every few hours.
+        var uploadRetention = TimeSpan.FromHours(Math.Max(1, config.GetValue("UploadSessionRetentionHours", 48)));
+        var stopping = app.Lifetime.ApplicationStopping;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromMinutes(5), stopping);
+                while (!stopping.IsCancellationRequested)
+                {
+                    foreach (var id in volumes.VolumeIds())
+                    {
+                        using var lease = volumes.Open(id);
+                        if (lease is null) continue;
+                        try { lease.Volume.SweepAbandonedUploads(DateTimeOffset.UtcNow - uploadRetention, stopping); }
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { }
+                    }
+                    await Task.Delay(TimeSpan.FromHours(6), stopping);
+                }
+            }
+            catch (OperationCanceledException) { }
+        }, stopping);
         await app.RunAsync();
     }
 
     private sealed record TextEdit(string? Content, string? Sha256);
+    private sealed record PullRequest(string? Url, string? FileName, long Size, string? Sha1);
     private sealed record IniEdit(string? Path, Dictionary<string, string>? Values, string? Sha256);
     private sealed record DirectoryInput(string? Path);
     private sealed record FileTransferInput(string? Source, string? Destination);

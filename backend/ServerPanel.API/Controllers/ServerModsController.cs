@@ -25,7 +25,7 @@ namespace ServerPanel.API.Controllers;
 [Authorize]
 [Route("api/servers/{serverId:guid}/mods")]
 public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes, SteamWorkshopClient steam,
-    IServiceScopeFactory scopes) : ControllerBase
+    ZomboidInstalledMods installed, IServiceScopeFactory scopes) : ControllerBase
 {
     private const int MaximumWorkshopItems = 300;
     private const int MaximumModIds = 500;
@@ -68,6 +68,24 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
             });
         }
         catch (HttpRequestException) { return StatusCode(StatusCodes.Status502BadGateway); }
+    }
+
+    /// <summary>The mods found on the server's volume (mod.info of each Workshop item) and the requirements none of them provides.</summary>
+    [HttpGet("installed")]
+    public async Task<IActionResult> Installed(Guid serverId, CancellationToken token)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var (target, denied) = await AuthorizeAsync(serverId, token);
+        if (denied is not null) return denied;
+        if (DetectGame(target!).Game != "project_zomboid") return Conflict(new { message = "Mods are only managed here for Project Zomboid." });
+        try
+        {
+            var items = await installed.ReadAsync(target!.NodeId, serverId, token);
+            var present = items.Select(item => item.ModId).ToHashSet(StringComparer.Ordinal);
+            var missing = items.SelectMany(item => item.Require.Where(id => !present.Contains(id)).Select(id => new { mod = item.ModId, requires = id })).Take(200);
+            return Ok(new { items, missingRequirements = missing });
+        }
+        catch (Exception error) when (error is HttpRequestException or JsonException) { return StatusCode(StatusCodes.Status502BadGateway); }
     }
 
     /// <summary>Finds a Workshop item by link or number (or by name when a Steam key is configured).</summary>

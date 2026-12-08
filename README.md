@@ -95,6 +95,17 @@ dotnet restore
 dotnet watch run
 ```
 
+### Tests and checks
+
+```bash
+# Backend security probes (in-memory, no Docker or SQL needed)
+cd scripts/security-probes && dotnet run -c Release
+# Frontend: types, translations, unit tests, build
+cd frontend && npx tsc --noEmit && npm run i18n:check && npm test && npm run build
+```
+
+Before testing on a real machine, follow [docs/HOMOLOGACAO.md](docs/HOMOLOGACAO.md). The contract for the sales site is in [docs/PROVISIONING_API.md](docs/PROVISIONING_API.md).
+
 ### Frontend (React)
 
 ```bash
@@ -245,6 +256,14 @@ See the [Pterodactyl migration preparation guide](docs/MIGRACAO_PTERODACTYL_PT-B
 | `LocalAssistant__SettingsPath` | JSON file that stores the model an administrator selects in the panel. Defaults to `assistant-settings.json` inside `Security:DataProtectionKeyDirectory` | Optional |
 
 The server **Assistente** tab uses the selected Ollama model, for example one running on an NVIDIA DGX Spark on the private network. Answers stream in as the model writes them. The assistant knows the server's game, version, mod loader and mod lists (Project Zomboid `MOD_IDS` and `WORKSHOP_IDS`), its limits, its non-secret settings and which panel tabs the customer can open; variables whose names suggest a secret are never sent. Administrators can pick the model from the models installed on the Ollama server (`GET /api/admin/assistant`, `PUT /api/admin/assistant/model`) without restarting the API. In Compose deployments, place the `LocalAssistant` section in the private JSON loaded by `NodeConfigurationPath`. Run Ollama with a local model on a private network reachable by the API. Set `OLLAMA_NO_CLOUD=1` on the Ollama service for local-only operation. The API sends the question, server name, last known status, and configured resource limits. Users can opt in to a current sample from that server's enrolled node. The sample includes the observed state, CPU and memory measurements when available, and exit information for a stopped container. The assistant can answer from panel configuration when the node has no available sample. Model responses are shown as plain text. [Ollama chat API](https://docs.ollama.com/api/chat) · [Local-only configuration](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+
+### Minecraft mods (CurseForge)
+
+Owners and administrators of a Minecraft Java server on Forge, Fabric, Quilt or NeoForge get CurseForge search in the **Mods** tab. Only files built for exactly the server's Minecraft version and loader are offered. The panel asks the node to download the file (`POST /v1/servers/{id}/files/pull`, which needs `Files:AllowUploads`); the node accepts only HTTPS addresses on the CurseForge CDN hosts, follows no redirects, caps the size at 256 MiB, checks the SHA-1 CurseForge publishes and publishes the file into `mods/` only if it matches. Paper, Spigot and Vanilla servers are told why mods are not offered. Server packs (modpacks) are not handled yet.
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `CurseForge__ApiKey` | CurseForge API key from the developer console; without it the Mods tab explains that CurseForge is not configured | Not set |
 
 ### Project Zomboid mods
 

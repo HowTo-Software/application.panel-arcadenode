@@ -35,5 +35,8 @@ public class AuditLog
     [MaxLength(512)]
     public string? UserAgent { get; set; }
 
+    /// <summary>The server the request acted on, when the route names one. No foreign key: history outlives the server.</summary>
+    public Guid? ServerId { get; set; }
+
     public long DurationMs { get; set; }
 }

@@ -111,6 +111,15 @@ export const serverService = {
     return data
   },
 
+  getConfiguration: async (id: string) =>
+    (await api.get<{ dockerImage: string; environmentVariables: Record<string, string>; cpuCores: number[]; approvedImages: string[] }>(`/servers/${id}/configuration`)).data,
+
+  reconfigure: async (id: string, request: { dockerImage?: string; memoryLimit?: number; cpuLimit?: number; cpuCores?: number[]; port?: number;
+    additionalPorts?: number[]; environmentVariables?: Record<string, string> }): Promise<Server> => {
+    const { data } = await api.put<Server>(`/servers/${id}/configuration`, request)
+    return data
+  },
+
   update: async (id: string, request: Partial<CreateServerRequest>): Promise<Server> => {
     const { data } = await api.put<Server>(`/servers/${id}`, request)
     return data
@@ -247,7 +256,7 @@ export const nodeService = {
     return data
   },
 
-  update: async (id: string, request: Partial<CreateNodeRequest>): Promise<Node> => {
+  update: async (id: string, request: Partial<CreateNodeRequest> & { isMaintenanceMode?: boolean; reservedMemory?: number; reservedDisk?: number }): Promise<Node> => {
     const { data } = await api.put<Node>(`/nodes/${id}`, request)
     return data
   },

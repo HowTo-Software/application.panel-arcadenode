@@ -17,8 +17,9 @@ RUN dotnet publish "ServerPanel.API.csproj" -c Release -o /app/publish /p:UseApp
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
-RUN mkdir -p /var/lib/arcadenode/keys \
-    && chown "$APP_UID" /var/lib/arcadenode/keys \
-    && chmod 0700 /var/lib/arcadenode/keys
+RUN mkdir -p /var/lib/arcadenode/keys /var/lib/arcadenode/umbrella \
+    && chown "$APP_UID" /var/lib/arcadenode/keys /var/lib/arcadenode/umbrella \
+    && chmod 0700 /var/lib/arcadenode/keys \
+    && chmod 0750 /var/lib/arcadenode/umbrella
 USER $APP_UID
 ENTRYPOINT ["dotnet", "ServerPanel.API.dll"]
