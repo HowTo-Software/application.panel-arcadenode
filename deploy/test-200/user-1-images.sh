@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# As root. Builds the Project Zomboid image + files node, pins the game image by sha256 via a loopback registry, writes nodes.json/files.json.
+# As the access user (no root). Uses ONLY the ArcadeNode daemon.
 set -euo pipefail
-cd "$(dirname "$0")"; . ./config.env
-[ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
-SRC="$BASE/src"; C="$BASE/certs"
+cd "$(dirname "$0")"; . ./config.env; . "$BASE/run/fingerprints.env"
+export DOCKER_HOST="unix://$DOCKER_SOCK"
+SRC="$BASE/src"
 dc() { docker compose -p arcadenode --env-file "$BASE/.env" -f "$SRC/docker-compose.yml" -f "$SRC/deploy/test-200/docker-compose.test.yml" "$@"; }
 dc --profile images up -d registry
 docker build -t arcadenode/project-zomboid:secure "$SRC/game-servers/project-zomboid"
@@ -12,9 +12,7 @@ docker push localhost:5055/arcadenode/project-zomboid:secure >/dev/null
 REF="$(docker inspect --format '{{index .RepoDigests 0}}' localhost:5055/arcadenode/project-zomboid:secure)"
 case "$REF" in localhost:5055/arcadenode/project-zomboid@sha256:*) ;; *) echo "unexpected digest ref"; exit 1;; esac
 docker pull "$REF" >/dev/null
-# nodes.json (panel side). QuotaEnforcementVerified stays false until 06-verify-quota.sh passes.
-CORES="[$GAME_CPU_CORES]"
-cat > "$BASE/nodes.json" <<JSON
+cat > "$BASE/run/nodes.json" <<JSON
 {
   "Docker": {
     "Nodes": [{
@@ -24,7 +22,7 @@ cat > "$BASE/nodes.json" <<JSON
       "CaCertificatePath": "/run/node-certs/ca.pem",
       "GameBindAddress": "$HOST_IP",
       "GameNetwork": "$GAME_NETWORK",
-      "AllowedCpuCores": $CORES,
+      "AllowedCpuCores": [$GAME_CPU_CORES],
       "CpuCapacityPercent": $GAME_CPU_PERCENT,
       "QuotaVolumeDriver": "arcadenode-quota",
       "QuotaSizeOption": "size",
@@ -34,13 +32,10 @@ cat > "$BASE/nodes.json" <<JSON
   }
 }
 JSON
-chmod 644 "$BASE/nodes.json"
-PANEL_SHA="$(openssl x509 -in "$C/panel-files.pem" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr A-F a-f)"
-cat > "$BASE/files.json" <<JSON
+cat > "$BASE/run/files.json" <<JSON
 { "Files": { "Port": 8443, "CertificatePath": "/run/secrets/files-node.crt", "KeyPath": "/run/secrets/files-node.key",
-  "PanelCertificateSha256": ["$PANEL_SHA"], "ManagedVolumesDirectory": "/game-data/managed", "AllowUploads": true } }
+  "PanelCertificateSha256": ["$PANEL_FILES_SHA256"], "ManagedVolumesDirectory": "/game-data/managed", "AllowUploads": true } }
 JSON
-chmod 644 "$BASE/files.json"
+chmod 644 "$BASE/run/nodes.json" "$BASE/run/files.json"
 dc --profile files build files-node
 echo "images ready: $REF"
-echo "next: bash 06-verify-quota.sh, then 05-up.sh"

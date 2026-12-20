@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Private CA + leaf certificates. Private keys never leave $BASE/certs (root, 0600/0700). Nothing is printed except fingerprints.
+# Private CA + leaf certificates (the Docker daemon itself terminates mTLS; no proxy). Private keys never leave $BASE/certs (root, 0600/0700). Nothing is printed except fingerprints.
 set -euo pipefail
 cd "$(dirname "$0")"; . ./config.env
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
-C="$BASE/certs"; mkdir -p "$C"; chmod 700 "$C"; cd "$C"
+C="$BASE/certs"; mkdir -p "$C"; chmod 710 "$C"; cd "$C"
 if [ ! -f ca.key ]; then
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 825 -subj "/CN=ArcadeNode test CA" \
     -keyout ca.key -out ca.pem -addext "basicConstraints=critical,CA:true" -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
@@ -33,20 +33,8 @@ chown -R 10001:10001 files-tls   # the files node runs as 10001
 chown 101:101 panel-tls.key panel-tls.pem   # nginx in the frontend image
 chown 999:999 pg-tls/server.key pg-tls/server.crt pg-tls/ca.pem; chmod 600 pg-tls/server.key
 chmod 755 node-01 files-tls pg-tls
-echo "panel client cert sha256: $(openssl x509 -in panel-files.pem -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr A-F a-f)"
-echo "files-node cert sha256:   $(openssl x509 -in files-server.pem -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr A-F a-f)"
-# Docker mTLS proxy in front of the EXISTING docker.sock (no daemon restart). Only clients signed by this CA can connect.
-cat > /etc/systemd/system/arcadenode-docker-proxy.service <<UNIT
-[Unit]
-Description=ArcadeNode mTLS proxy to the local Docker socket
-After=docker.service
-Requires=docker.service
-[Service]
-ExecStart=/usr/bin/socat OPENSSL-LISTEN:$DOCKER_MTLS_PORT,bind=$HOST_IP,reuseaddr,fork,method=TLS1.2,cert=$C/docker-server.pem,key=$C/docker-server.key,cafile=$C/ca.pem,verify=1 UNIX-CONNECT:/var/run/docker.sock
-Restart=on-failure
-NoNewPrivileges=true
-[Install]
-WantedBy=multi-user.target
-UNIT
-systemctl daemon-reload; systemctl enable --now arcadenode-docker-proxy.service
-echo "done. next (as root): bash 03-secrets.sh"
+chgrp "$DOCKER_GROUP" "$C" 2>/dev/null || true
+mkdir -p "$BASE/run"
+{ echo "PANEL_FILES_SHA256=$(openssl x509 -in panel-files.pem -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr A-F a-f)"
+  echo "FILES_NODE_SHA256=$(openssl x509 -in files-server.pem -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr A-F a-f)"; } > "$BASE/run/fingerprints.env"
+echo "certs ready"

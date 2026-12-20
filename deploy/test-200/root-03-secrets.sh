@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Generates random secrets as root-only files. Prints no secret values; the initial admin password is in $BASE/secrets/initial-admin.txt.
+# Generates random secrets as root-owned files (the access user can traverse the directory but not read them). Prints no secret values; the initial admin password is in $BASE/secrets/initial-admin.txt.
 set -euo pipefail
 cd "$(dirname "$0")"; . ./config.env
-S="$BASE/secrets"; mkdir -p "$S"; chmod 700 "$S"; umask 077
+S="$BASE/secrets"; mkdir -p "$S"; chmod 710 "$S"; chgrp "$DOCKER_GROUP" "$S"; umask 077
 gen() { [ -f "$S/$1" ] || openssl rand -base64 "$2" | tr -d '\n=+/' | cut -c1-"$3" > "$S/$1"; }
 gen jwt.txt 96 64
 [ -f "$S/initial-admin.txt" ] || { printf 'Aa1!%s' "$(openssl rand -base64 24 | tr -d '\n=+/' | cut -c1-24)" > "$S/initial-admin.txt"; }
@@ -24,17 +24,17 @@ JWT_KEY_FILE=$S/jwt.txt
 ADMIN_PASSWORD_FILE=$S/initial-admin.txt
 TLS_CERTIFICATE_FILE=$BASE/certs/panel-tls.pem
 TLS_PRIVATE_KEY_FILE=$BASE/certs/panel-tls.key
-NODE_CONFIG_FILE=$BASE/nodes.json
+NODE_CONFIG_FILE=$BASE/run/nodes.json
 NODE_CERTS_DIR=$BASE/certs/node-01
 PG_MIGRATION_PASSWORD_FILE=$S/pg-migration-password.txt
 PG_RUNTIME_PASSWORD_FILE=$S/pg-runtime-password.txt
 PG_TLS_DIR=$BASE/certs/pg-tls
 FILES_TLS_DIR=$BASE/certs/files-tls
-FILES_CONFIG=$BASE/files.json
+FILES_CONFIG=$BASE/run/files.json
 QUOTA_VOLUMES=$QUOTA_MOUNT/volumes
 HOST_IP=$HOST_IP
 FILES_PORT=$FILES_PORT
 Umbrella__AutoUpdate=true
 ENV
-chmod 600 "$BASE/.env"
+chown root:"$DOCKER_GROUP" "$BASE/.env"; chmod 640 "$BASE/.env"
 echo "secrets ready (values not printed)"

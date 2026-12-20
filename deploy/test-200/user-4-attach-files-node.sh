@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# As root, AFTER creating the node in the panel UI (Admin > Nodes) and copying its UUID. Registers the files node for that UUID.
+# As the access user, AFTER creating the node in the panel UI (Admin > Nodes) and copying its UUID.
 set -euo pipefail
-cd "$(dirname "$0")"; . ./config.env
-UUID="${1:?usage: 07-attach-files-node.sh <node-uuid>}"
+cd "$(dirname "$0")"; . ./config.env; . "$BASE/run/fingerprints.env"
+export DOCKER_HOST="unix://$DOCKER_SOCK"
+UUID="${1:?usage: user-4-attach-files-node.sh <node-uuid>}"
 [[ "$UUID" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "invalid uuid"; exit 1; }
-FP="$(openssl x509 -in "$BASE/certs/files-server.pem" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr A-F a-f)"
-python3 - "$BASE/nodes.json" "$UUID" "$HOST_IP" "$FILES_PORT" "$FP" <<'PY'
+python3 - "$BASE/run/nodes.json" "$UUID" "$HOST_IP" "$FILES_PORT" "$FILES_NODE_SHA256" <<'PY'
 import json,sys
 p,u,ip,port,fp=sys.argv[1:]
 d=json.load(open(p)); d.setdefault("FileNodes",{})[u]={"Endpoint":f"https://{ip}:{port}","ServerCertificateSha256":fp,
