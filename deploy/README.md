@@ -6,6 +6,7 @@ Este repositório prepara a aplicação e a configuração. Nenhum banco, daemon
 
 1. Faça e teste um backup do banco e dos dados dos jogos. Pare as escritas da versão antiga durante a migração.
 2. Use SQL Server em rede privada, com certificado válido para o hostname da conexão. Crie identidades separadas: manutenção com DDL somente no banco do painel e execução com DML nesse banco. Nenhuma delas deve ser `sa`. O [modelo de grants](grant-runtime.sql) pressupõe que o DBA já criou o login; não contém senha.
+   **PostgreSQL (opcional / optional):** defina `DATABASE_PROVIDER=PostgreSQL` e use strings de conexão Npgsql com `SSL Mode=VerifyFull`; o papel de execução não pode ser `postgres`, superusuário nem dono das tabelas. Use o [modelo de grants](grant-runtime-postgres.sql) depois do `--migrate`. / Set `DATABASE_PROVIDER=PostgreSQL`, use Npgsql connection strings with `SSL Mode=VerifyFull`; the runtime role cannot be `postgres`, a superuser or the table owner. Apply the [grants template](grant-runtime-postgres.sql) after `--migrate`. SQL Server remains the default.
 3. Coloque as conexões em arquivos de segredo fora do repositório. Exemplo de **formato**, com valores fictícios:
 
    ```text

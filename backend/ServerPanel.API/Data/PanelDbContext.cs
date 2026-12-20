@@ -9,6 +9,11 @@ public class PanelDbContext : DbContext
     {
     }
 
+    /// <summary>For provider-specific contexts that derive from this one (PostgreSQL has its own migrations).</summary>
+    protected PanelDbContext(DbContextOptions options) : base(options)
+    {
+    }
+
     public DbSet<User> Users { get; set; }
     public DbSet<GameServer> Servers { get; set; }
     public DbSet<ServerMember> ServerMembers { get; set; }
@@ -106,7 +111,7 @@ public class PanelDbContext : DbContext
             entity.HasIndex(e => e.NestId);
             entity.HasIndex(e => new { e.NestId, e.PterodactylSha256 })
                 .IsUnique()
-                .HasFilter("[PterodactylSha256] IS NOT NULL");
+                .HasFilter(Database.IsNpgsql() ? "\"PterodactylSha256\" IS NOT NULL" : "[PterodactylSha256] IS NOT NULL");
             entity.HasOne(e => e.Nest)
                 .WithMany(n => n.Eggs)
                 .HasForeignKey(e => e.NestId)

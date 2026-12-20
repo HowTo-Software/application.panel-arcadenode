@@ -24,7 +24,7 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : I
     {
         var (status, title) = Describe(exception);
         var point = DiagnosticLog.Find(exception) ?? (exception is DbUpdateException ? DiagnosticPoints.DatabaseWrite :
-            exception is Microsoft.Data.SqlClient.SqlException ? DiagnosticPoints.DatabaseConnection : DiagnosticLog.ForStatus(status));
+            exception is Microsoft.Data.SqlClient.SqlException or Npgsql.NpgsqlException ? DiagnosticPoints.DatabaseConnection : DiagnosticLog.ForStatus(status));
         context.Items[DiagnosticLog.ContextKey] = point.Code;
         DiagnosticLog.Write(logger, point, exception, level: status >= 500 ? LogLevel.Error : LogLevel.Warning);
         context.Response.StatusCode = status;

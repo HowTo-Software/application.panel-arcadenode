@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Microsoft.Data.SqlClient;
+using Npgsql;
 
 namespace ServerPanel.API.Diagnostics;
 
@@ -55,9 +56,9 @@ public static class DiagnosticLog
         var root = exception;
         for (var depth = 0; depth < 7 && root?.InnerException is not null; depth++) root = root.InnerException;
         logger.Log(level ?? point.Level, new EventId(point.Number, point.Code),
-            "[{DiagnosticCode}] {Portuguese} / {English}. Source={Source}:{Line} Member={Member} ServerId={ServerId} NodeId={NodeId} ErrorType={ErrorType} RootErrorType={RootErrorType} SqlNumber={SqlNumber} DockerStatus={DockerStatus} SocketError={SocketError}",
+            "[{DiagnosticCode}] {Portuguese} / {English}. Source={Source}:{Line} Member={Member} ServerId={ServerId} NodeId={NodeId} ErrorType={ErrorType} RootErrorType={RootErrorType} SqlNumber={SqlNumber} SqlState={SqlState} DockerStatus={DockerStatus} SocketError={SocketError}",
             point.Code, point.Portuguese, point.English, Path.GetFileName(file), line, member,
-            serverId, nodeId, exception?.GetType().Name, root?.GetType().Name, (root as SqlException)?.Number,
+            serverId, nodeId, exception?.GetType().Name, root?.GetType().Name, (root as SqlException)?.Number, (root as PostgresException)?.SqlState,
             (root as Docker.DotNet.DockerApiException)?.StatusCode, (root as System.Net.Sockets.SocketException)?.SocketErrorCode);
     }
 
