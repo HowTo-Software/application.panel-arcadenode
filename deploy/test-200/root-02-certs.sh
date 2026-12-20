@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Private CA + leaf certificates (the Docker daemon itself terminates mTLS; no proxy). Private keys never leave $BASE/certs (root, 0600/0700). Nothing is printed except fingerprints.
 set -euo pipefail
-cd "$(dirname "$0")"; . ./config.env
+cd "$(dirname "$0")"; . ./config.env; [ -f ./node.env ] && . ./node.env || true
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
 C="$BASE/certs"; mkdir -p "$C"; chmod 710 "$C"; cd "$C"
 if [ ! -f ca.key ]; then

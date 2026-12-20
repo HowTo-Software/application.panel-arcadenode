@@ -4,7 +4,7 @@
 # table, where we add rules scoped to OUR subnets only (needed because this daemon runs with iptables=false so it can never
 # touch Docker's chains used by Ptero).
 set -euo pipefail
-cd "$(dirname "$0")"; . ./config.env
+cd "$(dirname "$0")"; . ./config.env; [ -f ./node.env ] && . ./node.env || true
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
 DD=/etc/arcadenode-docker; C="$BASE/certs"
 mkdir -p "$DD" "$DOCKER_DATA"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Generates random secrets as root-owned files (the access user can traverse the directory but not read them). Prints no secret values; the initial admin password is in $BASE/secrets/initial-admin.txt.
 set -euo pipefail
-cd "$(dirname "$0")"; . ./config.env
+cd "$(dirname "$0")"; . ./config.env; [ -f ./node.env ] && . ./node.env || true
 S="$BASE/secrets"; mkdir -p "$S"; chmod 710 "$S"; chgrp "$DOCKER_GROUP" "$S"; umask 077
 gen() { [ -f "$S/$1" ] || openssl rand -base64 "$2" | tr -d '\n=+/' | cut -c1-"$3" > "$S/$1"; }
 gen jwt.txt 96 64

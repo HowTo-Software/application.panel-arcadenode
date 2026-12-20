@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # As root. Removes ONLY what these scripts created; never touches Ptero's daemon. Default keeps data; --purge-data drops it.
 set -euo pipefail
-cd "$(dirname "$0")"; . ./config.env
+cd "$(dirname "$0")"; . ./config.env; [ -f ./node.env ] && . ./node.env || true
 export DOCKER_HOST="unix://$DOCKER_SOCK"
 if [ -S "$DOCKER_SOCK" ]; then
   docker compose -p arcadenode --env-file "$BASE/.env" -f "$BASE/src/docker-compose.yml" -f "$BASE/src/deploy/test-200/docker-compose.test.yml" \

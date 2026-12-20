@@ -3,12 +3,12 @@
 # Checks, then creates ONLY new things: /opt/arcadenode and an XFS image mounted at /srv/arcadenode-quota.
 # Does NOT restart Docker, does NOT touch existing containers/networks/volumes, does NOT run prune.
 set -euo pipefail
-cd "$(dirname "$0")"; . ./config.env
+cd "$(dirname "$0")"; . ./config.env; [ -f ./node.env ] && . ./node.env || true
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
 command -v dockerd >/dev/null || { echo "dockerd not found"; exit 1; }
 
 echo "== safety checks / verificações =="
-for p in "$PANEL_PORT" "$DOCKER_MTLS_PORT" "$FILES_PORT" 5055; do
+for p in ${NODE_ONLY:+} $([ -z "${NODE_ONLY:-}" ] && echo "$PANEL_PORT") "$DOCKER_MTLS_PORT" "$FILES_PORT" 5055; do
   if ss -ltn "( sport = :$p )" | grep -q LISTEN; then echo "port $p already in use - abort / porta em uso"; exit 1; fi
 done
 overlap() { python3 - "$1" "$2" <<'PY'

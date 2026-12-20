@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # As the access user, AFTER creating the node in the panel UI (Admin > Nodes) and copying its UUID.
 set -euo pipefail
-cd "$(dirname "$0")"; . ./config.env; . "$BASE/run/fingerprints.env"
+cd "$(dirname "$0")"; . ./config.env; [ -f ./node.env ] && . ./node.env || true; . "$BASE/run/fingerprints.env"
 export DOCKER_HOST="unix://$DOCKER_SOCK"
 UUID="${1:?usage: user-4-attach-files-node.sh <node-uuid>}"
 [[ "$UUID" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "invalid uuid"; exit 1; }
