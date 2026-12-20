@@ -168,8 +168,14 @@ if [ "${ARCADENODE_RESTORED_VOLUME:-false}" = "true" ]; then
         -port "${SERVER_PORT}" -udpport "${DIRECT_PORT}" -cachedir="${ZOMBOID_DIR}" "${steam_mode[@]}"
 fi
 
-if [ "${#ADMIN_PASSWORD}" -lt 16 ] || [ "${ADMIN_PASSWORD}" = "changeme" ]; then
-    echo "[ERROR] ADMIN_PASSWORD must be a unique secret of at least 16 characters" >&2
+# The admin password is optional. Empty means "no usable admin account": the game and RCON get a random secret nobody knows.
+if [ -z "${ADMIN_PASSWORD:-}" ]; then
+    ADMIN_PASSWORD="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    export ADMIN_PASSWORD
+    echo "[WARN] No ADMIN_PASSWORD set: there is no usable admin account and RCON cannot be used." >&2
+fi
+if [ "${#ADMIN_PASSWORD}" -lt 8 ] || [ "${ADMIN_PASSWORD}" = "changeme" ]; then
+    echo "[ERROR] ADMIN_PASSWORD must be at least 8 characters and not 'changeme' (or leave it empty for no admin account)" >&2
     exit 1
 fi
 if [[ "$DIRECT_PORT" == "$SERVER_PORT" ]]; then
