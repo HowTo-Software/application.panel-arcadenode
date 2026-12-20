@@ -6,7 +6,8 @@ export DOCKER_HOST="unix://$DOCKER_SOCK"
 SRC="$BASE/src"
 dc() { docker compose -p arcadenode --env-file "$BASE/.env" -f "$SRC/docker-compose.yml" -f "$SRC/deploy/test-200/docker-compose.test.yml" "$@"; }
 dc build backend frontend
-dc up -d postgres
+dc up -d --wait postgres
+docker exec -u root -i arcadenode-postgres sh -s < "$SRC/deploy/test-200/pg-role.sh"
 dc --profile maintenance run --rm migrate
 dc up -d backend frontend
 dc --profile files up -d files-node

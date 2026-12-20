@@ -14,7 +14,6 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ${PG_TLS_DIR}:/tls:ro
-      - ./deploy/test-200/pg-init.sh:/docker-entrypoint-initdb.d/10-runtime-role.sh:ro
     networks: [panel]
     mem_limit: 1g
     restart: unless-stopped

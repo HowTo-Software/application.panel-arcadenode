@@ -21,7 +21,7 @@ It creates the group `arcadenode-docker`, adds the SSH user `asc` to it (**only 
 Panel: `https://192.168.1.200` (private CA at `/opt/arcadenode/certs/ca.pem`); user `admin`, initial password in `/opt/arcadenode/secrets/initial-admin.txt` (root only, change at first login). CPU for games: `GAME_CPU_CORES` in `config.env` (default 32-35).
 
 ## Database / Banco
-Own Postgres 17 container (TLS `VerifyFull`, least-privilege runtime role in `pg-init.sh`); **not** the .212 machine (to be agreed with Hank).
+Own Postgres 17 container (TLS `VerifyFull`, least-privilege runtime role in `pg-role.sh`); **not** the .212 machine (to be agreed with Hank).
 
 ## Unverified / Não verificado
 - Written and `bash -n` checked on Windows only; never run on Linux.
