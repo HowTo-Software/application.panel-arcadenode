@@ -9,7 +9,7 @@ dc --profile images up -d registry
 docker build -t arcadenode/project-zomboid:secure "$SRC/game-servers/project-zomboid"
 docker tag arcadenode/project-zomboid:secure localhost:5055/arcadenode/project-zomboid:secure
 docker push localhost:5055/arcadenode/project-zomboid:secure >/dev/null
-REF="$(docker inspect --format '{{index .RepoDigests 0}}' localhost:5055/arcadenode/project-zomboid:secure)"
+REF="$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' localhost:5055/arcadenode/project-zomboid:secure | grep '^localhost:5055/' | head -1)"
 case "$REF" in localhost:5055/arcadenode/project-zomboid@sha256:*) ;; *) echo "unexpected digest ref"; exit 1;; esac
 docker pull "$REF" >/dev/null
 cat > "$BASE/run/nodes.json" <<JSON
