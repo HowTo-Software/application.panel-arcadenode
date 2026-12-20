@@ -1,0 +1,78 @@
+# Overlay for the test stack. Use: docker compose --env-file /opt/arcadenode/.env -f src/docker-compose.yml -f src/deploy/test-200/docker-compose.test.yml ...
+# Project name is fixed to "arcadenode" (COMPOSE_PROJECT_NAME), so every container/network/volume it creates is prefixed and isolated from Pterodactyl.
+services:
+  postgres:
+    image: postgres:17
+    container_name: arcadenode-postgres
+    environment:
+      POSTGRES_USER: arcadenode_migration
+      POSTGRES_DB: arcadenode
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_migration
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    command: [postgres, -c, ssl=on, -c, ssl_cert_file=/tls/server.crt, -c, ssl_key_file=/tls/server.key, -c, password_encryption=scram-sha-256, -c, max_connections=60]
+    secrets: [pg_migration, pg_runtime]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ${PG_TLS_DIR}:/tls:ro
+      - ./pg-init.sh:/docker-entrypoint-initdb.d/10-runtime-role.sh:ro
+    networks: [panel]
+    mem_limit: 1g
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U arcadenode_migration -d arcadenode]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: {driver: json-file, options: {max-size: 10m, max-file: '3'}}
+
+  backend:
+    depends_on:
+      postgres: {condition: service_healthy}
+    volumes:
+      - ${NODE_CERTS_DIR}/ca.pem:/run/node-certs/ca.pem:ro   # CA for the PostgreSQL connection (VerifyFull)
+
+  migrate:
+    depends_on:
+      postgres: {condition: service_healthy}
+    volumes:
+      - ${NODE_CERTS_DIR}/ca.pem:/run/node-certs/ca.pem:ro
+
+  # File service of the node (download/upload/backups). Bound to the host IP only.
+  files-node:
+    build: ./backend/ArcadeNode.Node
+    container_name: arcadenode-files
+    user: '10001:10001'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ['/tmp:size=16m,mode=1777']
+    volumes:
+      - ${FILES_CONFIG}:/app/appsettings.Production.json:ro
+      - ${FILES_TLS_DIR}:/run/secrets:ro
+      - ${QUOTA_VOLUMES}:/game-data/managed
+    ports:
+      - '${HOST_IP}:${FILES_PORT}:8443'
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+    mem_limit: 512m
+    restart: unless-stopped
+    profiles: [files]
+
+  # Local registry used only to give the game image an immutable sha256 digest. Loopback only.
+  registry:
+    image: registry:2
+    container_name: arcadenode-registry
+    ports: ['127.0.0.1:5055:5000']
+    volumes: [registry:/var/lib/registry]
+    restart: unless-stopped
+    profiles: [images]
+
+volumes:
+  pgdata:
+  registry:
+
+secrets:
+  pg_migration:
+    file: ${PG_MIGRATION_PASSWORD_FILE}
+  pg_runtime:
+    file: ${PG_RUNTIME_PASSWORD_FILE}
