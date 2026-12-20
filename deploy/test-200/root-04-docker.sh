@@ -54,6 +54,8 @@ ip addr show dev $DOCKER_BRIDGE | grep -q ' $DOCKER_BIP' || ip addr add $DOCKER_
 ip link set $DOCKER_BRIDGE up
 for net in $DOCKER_POOL $PANEL_SUBNET; do
   iptables -t nat -C POSTROUTING -s \$net ! -d \$net -j MASQUERADE 2>/dev/null || iptables -t nat -I POSTROUTING -s \$net ! -d \$net -j MASQUERADE
+  # the panel container must reach the daemon (mTLS) and files node published on the host IP; the host firewall drops them otherwise
+  iptables -C INPUT -s \$net -p tcp -m multiport --dports $DOCKER_MTLS_PORT,$FILES_PORT -j ACCEPT 2>/dev/null || iptables -I INPUT -s \$net -p tcp -m multiport --dports $DOCKER_MTLS_PORT,$FILES_PORT -j ACCEPT
   iptables -C FORWARD -s \$net -j ACCEPT 2>/dev/null || iptables -I FORWARD -s \$net -j ACCEPT
   iptables -C FORWARD -d \$net -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || iptables -I FORWARD -d \$net -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
 done

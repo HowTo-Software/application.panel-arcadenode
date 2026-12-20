@@ -12,6 +12,7 @@ if [ "${1:-}" = "--purge-data" ]; then
   systemctl disable --now arcadenode-docker.service arcadenode-quota.service arcadenode-nat.service 2>/dev/null || true
   for net in $DOCKER_POOL $PANEL_SUBNET; do
     iptables -t nat -D POSTROUTING -s $net ! -d $net -j MASQUERADE 2>/dev/null || true
+    iptables -D INPUT -s $net -p tcp -m multiport --dports $DOCKER_MTLS_PORT,$FILES_PORT -j ACCEPT 2>/dev/null || true
     iptables -D FORWARD -s $net -j ACCEPT 2>/dev/null || true
     iptables -D FORWARD -d $net -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
   done
