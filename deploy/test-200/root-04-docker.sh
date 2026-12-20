@@ -16,7 +16,6 @@ cat > "$DD/daemon.json" <<JSON
   "exec-root": "/run/arcadenode-docker",
   "pidfile": "/run/arcadenode-docker/dockerd.pid",
   "bridge": "$DOCKER_BRIDGE",
-  "bip": "$DOCKER_BIP",
   "default-address-pools": [{"base": "$DOCKER_POOL", "size": 24}],
   "iptables": false, "ip6tables": false, "ip-masq": false, "ip-forward": false, "ipv6": false,
   "userland-proxy": true,
@@ -49,6 +48,10 @@ UNIT
 cat > /usr/local/sbin/arcadenode-nat.sh <<NAT
 #!/bin/sh
 set -e
+# Own default bridge (dockerd refuses bridge+bip together, so the bridge is created here; name differs from Ptero's docker0).
+ip link show $DOCKER_BRIDGE >/dev/null 2>&1 || ip link add $DOCKER_BRIDGE type bridge
+ip addr show dev $DOCKER_BRIDGE | grep -q ' $DOCKER_BIP' || ip addr add $DOCKER_BIP dev $DOCKER_BRIDGE
+ip link set $DOCKER_BRIDGE up
 for net in $DOCKER_POOL $PANEL_SUBNET; do
   iptables -t nat -C POSTROUTING -s \$net ! -d \$net -j MASQUERADE 2>/dev/null || iptables -t nat -I POSTROUTING -s \$net ! -d \$net -j MASQUERADE
   iptables -C FORWARD -s \$net -j ACCEPT 2>/dev/null || iptables -I FORWARD -s \$net -j ACCEPT
@@ -72,7 +75,10 @@ install -m 0644 "$BASE/src/deploy/quota/arcadenode-quota.service" /etc/systemd/s
 mkdir -p /etc/docker/plugins; install -m 0644 "$BASE/src/deploy/quota/arcadenode-quota.spec" /etc/docker/plugins/
 sed -i '/^Before=docker.service$/d' /etc/systemd/system/arcadenode-quota.service
 systemctl daemon-reload
-systemctl enable --now arcadenode-nat.service arcadenode-docker.service
+systemctl reset-failed arcadenode-docker.service 2>/dev/null || true
+systemctl enable --now arcadenode-nat.service
+systemctl restart arcadenode-nat.service
+systemctl enable --now arcadenode-docker.service
 for i in $(seq 1 30); do [ -S "$DOCKER_SOCK" ] && break; sleep 1; done
 export DOCKER_HOST="unix://$DOCKER_SOCK"
 docker info --format 'ArcadeNode daemon: {{.ServerVersion}} root={{.DockerRootDir}}' 

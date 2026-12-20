@@ -15,6 +15,7 @@ if [ "${1:-}" = "--purge-data" ]; then
     iptables -D FORWARD -s $net -j ACCEPT 2>/dev/null || true
     iptables -D FORWARD -d $net -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
   done
+  ip link del $DOCKER_BRIDGE 2>/dev/null || true
   rm -f /etc/systemd/system/arcadenode-{docker,quota,nat}.service /usr/local/sbin/arcadenode-nat.sh /etc/docker/plugins/arcadenode-quota.spec
   rm -rf /etc/arcadenode-docker "$DOCKER_DATA"
   umount "$QUOTA_MOUNT" 2>/dev/null || true; sed -i "\#$QUOTA_IMG#d" /etc/fstab; rm -f "$QUOTA_IMG"
