@@ -270,23 +270,23 @@ export const nodeService = {
     return data
   },
 
-  createAllocations: async (
-    nodeId: string,
-    ipAddress: string,
-    startPort: number,
-    endPort?: number,
-    alias?: string
-  ) => {
-    await api.post(`/nodes/${nodeId}/allocations`, {
-      ipAddress,
-      startPort,
-      endPort,
-      alias,
-    })
+  /** Adds the ports of a range (up to 1000) on the node's own address; `alias` is the IP or domain players see. */
+  createAllocations: async (nodeId: string, startPort: number, endPort?: number, alias?: string) => {
+    await api.post(`/nodes/${nodeId}/allocations`, { startPort, endPort, alias: alias || undefined })
+  },
+
+  updateAllocationAlias: async (allocationId: string, alias: string) => {
+    await api.put(`/nodes/allocations/${allocationId}`, { alias })
   },
 
   deleteAllocation: async (allocationId: string) => {
     await api.delete(`/nodes/allocations/${allocationId}`)
+  },
+
+  /** Removes the free ports of a range; ports in use are kept. Returns how many were removed. */
+  deleteFreeAllocations: async (nodeId: string, start: number, end: number): Promise<number> => {
+    const { data } = await api.delete<{ removed: number }>(`/nodes/${nodeId}/allocations`, { params: { start, end } })
+    return data.removed
   },
 
   testConnection: async (dockerEndpoint: string): Promise<NodeConnectionTestResult> => {

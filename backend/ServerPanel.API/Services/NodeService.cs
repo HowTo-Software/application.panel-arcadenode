@@ -159,12 +159,14 @@ public class NodeService : INodeService
         return true;
     }
 
-    public async Task<PagedResult<AllocationDto>> GetNodeAllocationsAsync(Guid nodeId, int page = 1, int pageSize = 50)
+    public async Task<PagedResult<AllocationDto>> GetNodeAllocationsAsync(Guid nodeId, int page = 1, int pageSize = 50, string? status = null)
     {
         (page, pageSize) = Common.Pagination.Resolve(page, pageSize);
         var query = _context.Allocations
             .Include(a => a.Server)
             .Where(a => a.NodeId == nodeId);
+        if (status == "free") query = query.Where(a => !a.IsAssigned && a.ServerId == null);
+        else if (status == "assigned") query = query.Where(a => a.IsAssigned || a.ServerId != null);
         var total = await query.CountAsync();
         var allocations = await query.OrderBy(a => a.Port).ThenBy(a => a.Id)
             .Skip(Common.Pagination.Skip(page, pageSize)).Take(pageSize)

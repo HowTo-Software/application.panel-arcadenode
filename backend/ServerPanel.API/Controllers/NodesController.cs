@@ -150,10 +150,10 @@ public class NodesController : ControllerBase
     /// </summary>
     [HttpGet("{id:guid}/allocations")]
     [ProducesResponseType(typeof(IEnumerable<AllocationDto>), 200)]
-    public async Task<IActionResult> GetAllocations(Guid id, int? page = null, int? pageSize = null)
+    public async Task<IActionResult> GetAllocations(Guid id, int? page = null, int? pageSize = null, [FromQuery] string? status = null)
     {
         var paging = ServerPanel.API.Common.Pagination.Resolve(page, pageSize);
-        var allocations = await _nodeService.GetNodeAllocationsAsync(id, paging.Page, paging.PageSize);
+        var allocations = await _nodeService.GetNodeAllocationsAsync(id, paging.Page, paging.PageSize, status);
         Response.ApplyPaginationHeaders(allocations);
         return Ok(allocations.Items);
     }
