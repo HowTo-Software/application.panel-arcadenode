@@ -30,8 +30,8 @@ namespace ServerPanel.API.Migrations.Postgres
                         .HasColumnType("uuid");
 
                     b.Property<string>("Alias")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp without time zone");
@@ -713,6 +713,10 @@ namespace ServerPanel.API.Migrations.Postgres
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<string>("PublicAddress")
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)");
 
                     b.Property<Guid>("ReservationVersion")
                         .IsConcurrencyToken()

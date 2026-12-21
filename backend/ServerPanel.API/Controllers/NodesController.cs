@@ -178,6 +178,23 @@ public class NodesController : ControllerBase
     }
 
     /// <summary>
+    /// Change the public address (IP or domain) players see for one port
+    /// </summary>
+    [HttpPut("allocations/{allocationId:guid}")]
+    [ProducesResponseType(204)]
+    [ProducesResponseType(404)]
+    public async Task<IActionResult> UpdateAllocation(Guid allocationId, [FromBody] UpdateAllocationRequest request) =>
+        await _nodeService.UpdateAllocationAliasAsync(allocationId, request.Alias) ? NoContent() : NotFound();
+
+    /// <summary>
+    /// Remove the free ports of a range (ports in use are kept)
+    /// </summary>
+    [HttpDelete("{id:guid}/allocations")]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> DeleteFreeAllocations(Guid id, [FromQuery] int start, [FromQuery] int end) =>
+        Ok(new { removed = await _nodeService.DeleteFreeAllocationsAsync(id, start, end) });
+
+    /// <summary>
     /// Delete an allocation
     /// </summary>
     [HttpDelete("allocations/{allocationId:guid}")]

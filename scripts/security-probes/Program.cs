@@ -2939,6 +2939,67 @@ public static class Runner
                 response = await admin.PostAsJsonAsync($"/api/nodes/{fixture.NodeId}/allocations", new { ipAddress = "192.0.2.1", startPort = 1024, endPort = 65000 });
                 Assert(response.StatusCode == HttpStatusCode.BadRequest, "Unbounded allocation batch accepted");
             });
+            await Check("Public addresses and port ranges are admin-only, bare hosts, and the backend decides what players see", async () =>
+            {
+                string[] bad = ["http://play.example.com", "play.example.com/x", "play example.com", "play.example.com:25565", "a@b.com", "play.example.com?x=1"];
+                var path = $"/api/nodes/{fixture.NodeId}/allocations";
+                foreach (var alias in bad)
+                {
+                    using var refused = await admin.PostAsJsonAsync(path, new { startPort = 31000, alias });
+                    Assert(refused.StatusCode == HttpStatusCode.BadRequest, $"Alias '{alias}' was accepted");
+                }
+                using (var tooMany = await admin.PostAsJsonAsync(path, new { startPort = 31000, endPort = 32000 }))
+                    Assert(tooMany.StatusCode == HttpStatusCode.BadRequest, "A range of 1001 ports was accepted");
+                using (var wrongIp = await admin.PostAsJsonAsync(path, new { ipAddress = "198.51.100.7", startPort = 31000 }))
+                    Assert(wrongIp.StatusCode == HttpStatusCode.BadRequest, "An allocation outside the node's game address was accepted");
+                using (var ranged = await admin.PostAsJsonAsync(path, new { startPort = 31000, endPort = 31999, alias = "play.example.com" }))
+                    Assert(ranged.IsSuccessStatusCode, "A range of 1000 ports with a domain was refused");
+                using (var denied = await owner.PostAsJsonAsync(path, new { startPort = 33000 }))
+                    Assert(denied.StatusCode == HttpStatusCode.Forbidden, "A regular user created allocations");
+                using (var deniedPut = await owner.PutAsJsonAsync($"/api/nodes/{fixture.NodeId}", new { publicAddress = "evil.example.com" }))
+                    Assert(deniedPut.StatusCode == HttpStatusCode.Forbidden, "A regular user changed the node's public address");
+                using (var badNode = await admin.PutAsJsonAsync($"/api/nodes/{fixture.NodeId}", new { publicAddress = "https://x.example.com" }))
+                    Assert(badNode.StatusCode == HttpStatusCode.BadRequest, "A URL was accepted as the node's public address");
+                using (var goodNode = await admin.PutAsJsonAsync($"/api/nodes/{fixture.NodeId}", new { publicAddress = "jogar.example.com" }))
+                    Assert(goodNode.IsSuccessStatusCode, "A valid public address was refused");
+
+                using (var scope = fixture.Services.CreateScope())
+                {
+                    var db = scope.ServiceProvider.GetRequiredService<PanelDbContext>();
+                    var server = await db.Servers.SingleAsync(s => s.Id == fixture.ServerId);
+                    var row = await db.Allocations.SingleOrDefaultAsync(a => a.NodeId == fixture.NodeId && a.Port == server.Port);
+                    if (row is null) db.Allocations.Add(new Allocation { NodeId = fixture.NodeId, IpAddress = "192.0.2.10", Port = server.Port, ServerId = server.Id, IsAssigned = true });
+                    else { row.ServerId = server.Id; row.IsAssigned = true; row.Alias = null; }
+                    await db.SaveChangesAsync();
+                }
+                using (var shown = await owner.GetAsync($"/api/servers/{fixture.ServerId}"))
+                {
+                    var body = await shown.Content.ReadAsStringAsync();
+                    Assert(shown.IsSuccessStatusCode && body.Contains("\"ipAddress\":\"jogar.example.com\"") && !body.Contains("192.0.2.10"),
+                        "A player saw something other than the node's public address");
+                }
+                Guid allocationId;
+                using (var scope = fixture.Services.CreateScope())
+                {
+                    var db = scope.ServiceProvider.GetRequiredService<PanelDbContext>();
+                    var server = await db.Servers.SingleAsync(s => s.Id == fixture.ServerId);
+                    allocationId = (await db.Allocations.SingleAsync(a => a.NodeId == fixture.NodeId && a.Port == server.Port)).Id;
+                }
+                using (var deniedAlias = await owner.PutAsJsonAsync($"/api/nodes/allocations/{allocationId}", new { alias = "x.example.com" }))
+                    Assert(deniedAlias.StatusCode == HttpStatusCode.Forbidden, "A regular user set a port's address");
+                using (var alias = await admin.PutAsJsonAsync($"/api/nodes/allocations/{allocationId}", new { alias = "sala1.example.com" }))
+                    Assert(alias.StatusCode == HttpStatusCode.NoContent, "The port's address was refused");
+                using (var shown = await owner.GetAsync($"/api/servers/{fixture.ServerId}"))
+                    Assert((await shown.Content.ReadAsStringAsync()).Contains("\"ipAddress\":\"sala1.example.com\""), "The port's own address was not shown");
+                using (var removed = await admin.DeleteAsync($"/api/nodes/{fixture.NodeId}/allocations?start=31000&end=31999"))
+                    Assert(removed.IsSuccessStatusCode, "Removing a free range failed");
+                using (var scope = fixture.Services.CreateScope())
+                {
+                    var db = scope.ServiceProvider.GetRequiredService<PanelDbContext>();
+                    Assert(!await db.Allocations.AnyAsync(a => a.NodeId == fixture.NodeId && a.Port >= 31000 && a.Port <= 31999), "Free ports of the range remained");
+                    Assert(await db.Allocations.AnyAsync(a => a.Id == allocationId), "A port in use was removed with the free range");
+                }
+            });
             await Check("A missing Docker start response is reconciled using the running container", async () =>
             {
                 var node = fixture.SecondNode;

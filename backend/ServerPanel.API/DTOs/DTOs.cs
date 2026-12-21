@@ -137,7 +137,8 @@ public record CreateNodeRequest(
     [Range(0, int.MaxValue)] int? TotalDisk = 0,
     [Range(0, 100)] int? MemoryOverallocate = 0,
     [Range(0, 100)] int? DiskOverallocate = 0,
-    [Required][MaxLength(450)] string? DockerEndpoint = null
+    [Required][MaxLength(450)] string? DockerEndpoint = null,
+    [MaxLength(253)] string? PublicAddress = null
 );
 
 public record UpdateNodeRequest(
@@ -153,7 +154,8 @@ public record UpdateNodeRequest(
     int? DiskOverallocate,
     bool? IsMaintenanceMode = null,
     [Range(0, int.MaxValue)] int? ReservedMemory = null,
-    [Range(0, int.MaxValue)] int? ReservedDisk = null
+    [Range(0, int.MaxValue)] int? ReservedDisk = null,
+    [MaxLength(253)] string? PublicAddress = null
 );
 
 /// <summary>
@@ -214,9 +216,15 @@ public record NodeDto(
     public long DiskCapacity { get; init; }
     public int? CpuCapacityPercent { get; init; }
     public long AllocatedCpuPercent { get; init; }
+    /// <summary>What players see instead of the machine's own address; null while the node still shows its FQDN.</summary>
+    public string? PublicAddress { get; init; }
+    /// <summary>The address the node's game ports are bound to. Admin-only: every allocation of the node must use it.</summary>
+    public string? BindAddress { get; init; }
 }
 
-public record CreateAllocationBulkRequest([Required][MaxLength(45)] string IpAddress, [Range(1024,65535)] int StartPort, [Range(1024,65535)] int? EndPort, [MaxLength(100)] string? Alias);
+public record CreateAllocationBulkRequest([MaxLength(45)] string? IpAddress, [Range(1024,65535)] int StartPort, [Range(1024,65535)] int? EndPort, [MaxLength(253)] string? Alias);
+
+public record UpdateAllocationRequest([MaxLength(253)] string? Alias);
 
 // Nest and Egg DTOs
 public record NestDto(
@@ -253,7 +261,7 @@ public record EggVariableDto(
 // Allocation DTOs
 public record CreateAllocationRequest(
     [Required] Guid NodeId,
-    [Required] string IpAddress,
+    string? IpAddress,
     [Required] int StartPort,
     int? EndPort,
     string? Alias

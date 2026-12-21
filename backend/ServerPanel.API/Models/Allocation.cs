@@ -15,7 +15,8 @@ public class Allocation
     [Required]
     public int Port { get; set; }
 
-    [MaxLength(100)]
+    /// <summary>The IP or domain players see for this port. Null falls back to the node's public address.</summary>
+    [MaxLength(253)]
     public string? Alias { get; set; }
 
     public string? Notes { get; set; }

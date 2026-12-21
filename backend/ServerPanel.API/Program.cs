@@ -162,6 +162,15 @@ try
         var db = scope.ServiceProvider.GetRequiredService<PanelDbContext>();
         startupPoint = DiagnosticPoints.Migration;
         await db.Database.MigrateAsync();
+        try
+        {
+            var added = await ServerPanel.API.Services.AllocationBackfill.RunAsync(db, new DockerEnrollment(builder.Configuration, builder.Environment));
+            if (added > 0) Console.WriteLine($"Allocation backfill: {added} main port(s) registered.");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.DataAnnotations.ValidationException or InvalidOperationException)
+        {
+            Console.Error.WriteLine("Allocation backfill skipped: " + ex.GetType().Name);
+        }
         if (!await db.Users.AnyAsync(u => u.Role == UserRole.SuperAdmin))
         {
             var password = builder.Configuration["Seed:AdminPasswordFile"] is { Length: > 0 } seedFile
