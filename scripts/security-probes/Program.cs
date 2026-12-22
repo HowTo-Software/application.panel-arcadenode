@@ -1084,6 +1084,10 @@ public static class Runner
                     "Upload bypassed file route protections");
                 Assert(foreignEdit.StatusCode == HttpStatusCode.Forbidden && runningEdit.StatusCode == HttpStatusCode.Conflict,
                     "A foreign user or running server reached the text editor");
+                using var mediumEdit = await owner.PutAsJsonAsync(editRoute, new { content = new string('a', 300 * 1024), sha256 = new string('A', 64) });
+                using var hugeEdit = await owner.PutAsJsonAsync(editRoute, new { content = new string('a', 512 * 1024 + 1), sha256 = new string('A', 64) });
+                Assert(mediumEdit.StatusCode == HttpStatusCode.Conflict && hugeEdit.StatusCode == HttpStatusCode.BadRequest,
+                    "The text editor size limit is not 512 KiB");
             });
             await Check("Backups serialize requests and record receipts only for stopped, authorized servers", async () =>
             {
