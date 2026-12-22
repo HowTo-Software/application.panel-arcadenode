@@ -1205,4 +1205,9 @@ export const en: Record<string, string> = {
   "Minuto": "Minute",
   "Executa sozinho no horário escolhido.": "Runs on its own at the chosen time.",
   "Se o servidor estiver desligado, a ação é pulada.": "If the server is off, the action is skipped.",
+  "Dias e horário em UTC": "Days and time in UTC",
+  "{count} item(ns) sem Mod ID. Salve e reinicie o servidor para ele baixar; depois ative o Mod ID na lista lateral.": "{count} item(s) without a Mod ID. Save and restart the server so it downloads them, then turn on the Mod ID in the side list.",
+  "Reler arquivos baixados": "Re-read downloaded files",
+  "A lista no servidor mudou enquanto você editava. Suas alterações foram mantidas; salvar substitui a lista do servidor.": "The list on the server changed while you were editing. Your changes were kept; saving replaces the server's list.",
+  "Descartar e carregar a do servidor": "Discard and load the server's list",
 }

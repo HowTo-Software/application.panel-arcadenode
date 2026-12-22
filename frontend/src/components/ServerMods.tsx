@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AxiosError } from 'axios'
 import api from '@/lib/httpClient'
@@ -80,13 +80,26 @@ export function ServerMods({ server }: { server: Server }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [notice, setNotice] = useState('')
 
-  // Start the editable draft from what the server's file currently says.
+  // The draft follows the server's file, but never loses unsaved edits: the game rewrites its ini while starting.
+  const serverLists = useRef<{ workshopIds: string[]; modIds: string[] } | null>(null)
+  const draft = useRef({ workshopIds, modIds })
+  draft.current = { workshopIds, modIds }
+  const [changedOutside, setChangedOutside] = useState(false)
+  const adopt = useCallback((lists: { workshopIds: string[]; modIds: string[] }) => {
+    serverLists.current = lists
+    setWorkshopIds(lists.workshopIds)
+    setModIds(lists.modIds)
+    setChangedOutside(false)
+  }, [])
   useEffect(() => {
     if (!state.data?.configFound) return
-    setWorkshopIds(state.data.workshopIds ?? [])
-    setModIds(state.data.modIds ?? [])
     setRevision(state.data.revision ?? '')
-  }, [state.data])
+    const next = { workshopIds: state.data.workshopIds ?? [], modIds: state.data.modIds ?? [] }
+    const previous = serverLists.current
+    const same = (a: typeof next, b: typeof next) => sameList(a.workshopIds, b.workshopIds) && sameList(a.modIds, b.modIds)
+    if (!previous || same(draft.current, previous) || same(draft.current, next)) adopt(next)
+    else if (!same(previous, next)) { serverLists.current = next; setChangedOutside(true) }
+  }, [state.data, adopt])
 
   const searchEnabled = state.data?.searchEnabled === true
   const canEdit = state.data?.canEdit === true
@@ -135,7 +148,7 @@ export function ServerMods({ server }: { server: Server }) {
     queryKey: ['mods-installed', server.id],
     enabled: !!state.data?.configFound,
     retry: false,
-    staleTime: 5 * 60_000,
+    staleTime: 30_000,
     queryFn: async () => (await api.get<InstalledState>(`${base}/installed`)).data,
   })
   const logAdvice = useQuery({
@@ -159,6 +172,9 @@ export function ServerMods({ server }: { server: Server }) {
   // A Workshop item with known Mod IDs but none in the list downloads and never loads.
   const withoutModId = workshopIds.filter((id) => modsOf(id).length > 0 && !modsOf(id).some((mod) => modIds.includes(mod)))
 
+  // Nothing is known about these yet: the game downloads them, and their mod.info then names the Mod IDs.
+  const unknownModId = workshopIds.filter((id) => modsOf(id).length === 0)
+
   const importCollection = useMutation({
     mutationFn: async (link: string) => (await api.post<Collection>(`${base}/workshop/collection`, { link })).data,
     onSuccess: (data) => remember(data.items),
@@ -178,6 +194,7 @@ export function ServerMods({ server }: { server: Server }) {
     onSuccess: async (result) => {
       setNotice(result.restartError || (result.restarted ? t('Mods salvos; reinício solicitado.') : t('Mods salvos. Eles valem a partir do próximo início do servidor.')))
       await queryClient.invalidateQueries({ queryKey: ['mods', server.id] })
+      await queryClient.invalidateQueries({ queryKey: ['mods-installed', server.id] })
     },
     onError: async (error) => {
       if (error instanceof AxiosError && error.response?.data?.code === 'revision') await queryClient.invalidateQueries({ queryKey: ['mods', server.id] })
@@ -283,6 +300,19 @@ export function ServerMods({ server }: { server: Server }) {
         {withoutModId.length === 1 ? t('Um item da Workshop não tem') : t('{length} itens da Workshop não têm', { length: withoutModId.length })}{' '}{t('Mod ID na lista e não será carregado pelo jogo:')}{' '}
         {withoutModId.map(nameOf).join(', ')}.
       </p>}
+
+      {unknownModId.length > 0 && (
+        <div role="status" className={`${warningBox} flex flex-wrap items-center justify-between gap-2`}>
+          <span className="min-w-0 flex-1">{t('{count} item(ns) sem Mod ID. Salve e reinicie o servidor para ele baixar; depois ative o Mod ID na lista lateral.', { count: unknownModId.length })}</span>
+          <button type="button" className="button button-secondary" disabled={installed.isFetching} onClick={() => void installed.refetch()}>{installed.isFetching ? t('Lendo…') : t('Reler arquivos baixados')}</button>
+        </div>
+      )}
+      {changedOutside && (
+        <div role="alert" className={`${warningBox} flex flex-wrap items-center justify-between gap-2`}>
+          <span className="min-w-0 flex-1">{t('A lista no servidor mudou enquanto você editava. Suas alterações foram mantidas; salvar substitui a lista do servidor.')}</span>
+          <button type="button" className="button button-secondary" onClick={() => adopt(serverLists.current!)}>{t('Descartar e carregar a do servidor')}</button>
+        </div>
+      )}
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,20rem)]">
         <main className={`${card} min-w-0 space-y-3`}>

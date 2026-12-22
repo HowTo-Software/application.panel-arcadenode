@@ -43,3 +43,18 @@ export const toggleWeekday = (current: 'all' | number[], day: number): 'all' | n
   const next = current.includes(day) ? current.filter((value) => value !== day) : [...current, day].sort((a, b) => a - b)
   return next.length ? next : 'all'
 }
+
+/**
+ * The local clock for a UTC time of day, given the zone offset in minutes east of UTC. Crossing midnight moves the
+ * weekdays too: Monday 01:00 UTC is Sunday 22:00 in Brasília.
+ */
+export const toLocalSlot = (weekdays: 'all' | number[], hour: number, minute: number, offsetMinutes: number) => {
+  const total = hour * 60 + minute + offsetMinutes
+  const dayShift = Math.floor(total / 1440)
+  const local = total - dayShift * 1440
+  return {
+    weekdays: weekdays === 'all' ? weekdays : weekdays.map((day) => (day + dayShift + 7) % 7).sort((a, b) => a - b),
+    hour: Math.floor(local / 60),
+    minute: local % 60,
+  }
+}

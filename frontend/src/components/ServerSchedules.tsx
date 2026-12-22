@@ -5,7 +5,7 @@ import api from '@/lib/httpClient'
 import { getErrorMessage } from '@/lib/errorHandler'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { hasServerPermission } from '@/lib/serverPermissions'
-import { fromCron, toCron, toggleWeekday, type ScheduleFrequency } from '@/lib/scheduleDraft'
+import { fromCron, toCron, toLocalSlot, toggleWeekday, type ScheduleFrequency } from '@/lib/scheduleDraft'
 import { useI18n, msg, translate, formatDateTime } from '@/i18n'
 
 type Task = { action: 'Power' | 'Command' | 'Backup'; payload: string; timeOffset: number; continueOnFailure: boolean }
@@ -35,20 +35,22 @@ const range = (length: number) => Array.from({ length }, (_, index) => index)
 const choiceOf = (task: Task) => choices.find((choice) => choice.action === task.action && (task.action !== 'Power' || choice.payload === task.payload))
 const newTask = (choice: Choice): Task => ({ action: choice.action, payload: choice.payload, timeOffset: 0, continueOnFailure: false })
 
-/** The clock time on this computer for a UTC time, so people do not have to convert it themselves. */
-const localTime = (hour: number, minute: number) => {
-  const date = new Date()
-  date.setUTCHours(hour, minute, 0, 0)
-  return formatDateTime(date, { timeStyle: 'short' })
-}
+const dayNames = (weekdays: 'all' | number[]) =>
+  weekdays === 'all' ? translate('Todos os dias') : weekdays.map((day) => translate(weekdayNames[day])).join(', ')
 
 function frequencyText(cron: string): string {
   const frequency = fromCron(cron)
   if (frequency.type === 'interval') return frequency.minutes === 1 ? translate('A cada minuto') : translate('A cada {count} minutos', { count: frequency.minutes })
   if (frequency.type === 'hourly') return translate('A cada hora, no minuto {minute}', { minute: pad(frequency.minute) })
   if (frequency.type === 'custom') return translate('Cron {cron} (UTC)', { cron })
-  const days = frequency.weekdays === 'all' ? translate('Todos os dias') : frequency.weekdays.map((day) => translate(weekdayNames[day])).join(', ')
-  return translate('{days} às {time} UTC ({local} no seu horário)', { days, time: `${pad(frequency.hour)}:${pad(frequency.minute)}`, local: localTime(frequency.hour, frequency.minute) })
+  // The cron is in UTC; show the same slot on this computer's clock, including the day when it differs.
+  const local = toLocalSlot(frequency.weekdays, frequency.hour, frequency.minute, -new Date().getTimezoneOffset())
+  const otherDays = frequency.weekdays !== 'all' && dayNames(local.weekdays) !== dayNames(frequency.weekdays)
+  const clock = `${pad(local.hour)}:${pad(local.minute)}`
+  return translate('{days} às {time} UTC ({local} no seu horário)', {
+    days: dayNames(frequency.weekdays), time: `${pad(frequency.hour)}:${pad(frequency.minute)}`,
+    local: otherDays ? `${dayNames(local.weekdays)} ${clock}` : clock,
+  })
 }
 
 export function ServerSchedules({ serverId, permissions }: { serverId: string; permissions?: string[] | null }) {
@@ -319,7 +321,7 @@ function ScheduleEditor({ schedule, path, allowed, canRunTask, onClose, onSaved,
                     onClick={() => choose({ ...frequency, weekdays: toggleWeekday(frequency.weekdays, index) })}>{t(label)}</button>
                 ))}
               </div>
-              <p className="text-sm">{t('Horário (UTC)')}{' '}
+              <p className="text-sm">{t('Dias e horário em UTC')}{' '}
                 <select className={select} aria-label={t('Hora')} value={frequency.hour} onChange={(event) => choose({ ...frequency, hour: Number(event.target.value) })}>
                   {range(24).map((hour) => <option key={hour} value={hour}>{pad(hour)}</option>)}
                 </select>{' : '}
