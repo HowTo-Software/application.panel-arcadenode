@@ -18,7 +18,7 @@ namespace ServerPanel.API.Controllers;
 /// Mod management for Project Zomboid. A server's mod list lives in its server.ini (<c>Mods=</c> holds Mod IDs,
 /// <c>WorkshopItems=</c> holds Workshop item numbers, both separated by semicolons). Once that file exists the
 /// container no longer re-reads the environment, so the panel edits the two keys in the file itself, on the node.
-/// Only the owner or an administrator can change mods, and only while the server is stopped.
+/// Only the owner or an administrator can change mods; a running server picks the change up on its next start.
 /// </summary>
 [ApiKeyAccess(ApiResources.Servers, personal: true)]
 [ApiController]
@@ -62,7 +62,7 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
             if (found.Status != HttpStatusCode.OK) return StatusCode((int)found.Status);
             return Ok(new
             {
-                supported = true, game = game.Game, configFound = true, searchEnabled = steam.SearchEnabled,
+                supported = true, game = game.Game, configFound = true, searchEnabled = steam.SearchEnabled, path = found.Path,
                 status = target!.Status.ToString(), canEdit = CanEdit(target),
                 workshopIds = Split(found.Values!["WorkshopItems"]), modIds = Split(found.Values["Mods"]), revision = found.Sha256,
             });
@@ -99,6 +99,22 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
         {
             var result = await steam.LookupAsync(q, page, 30, token);
             return Ok(new { items = result.Items, total = result.Total, page = result.Page, perPage = result.PerPage, direct = result.Direct });
+        }
+        catch (WorkshopException error) { return StatusCode(error.Status, new { message = error.Message }); }
+    }
+
+    /// <summary>The Workshop catalog (trending, most subscribed, recently updated). Needs a Steam Web API key.</summary>
+    [HttpGet("workshop/browse")]
+    public async Task<IActionResult> Browse(Guid serverId, [FromQuery, Required, StringLength(32)] string mode, [FromQuery] int page,
+        [FromQuery, MaxLength(8)] string[]? tags, CancellationToken token)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var (_, denied) = await AuthorizeAsync(serverId, token);
+        if (denied is not null) return denied;
+        try
+        {
+            var result = await steam.BrowseAsync(mode, page, 30, tags ?? [], token);
+            return Ok(new { items = result.Items, total = result.Total, page = result.Page, perPage = result.PerPage });
         }
         catch (WorkshopException error) { return StatusCode(error.Status, new { message = error.Message }); }
     }

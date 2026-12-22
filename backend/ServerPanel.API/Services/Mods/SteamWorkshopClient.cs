@@ -120,23 +120,48 @@ public sealed partial class SteamWorkshopClient(IHttpClientFactory clients, IMem
         return new(collectionId, collection.Name, children!.Length, items, unavailable);
     }
 
-    public async Task<WorkshopSearch> SearchAsync(string query, int page, int perPage, CancellationToken token)
+    /// <summary>Steam query types for the catalog tabs (IPublishedFileService/QueryFiles).</summary>
+    public static readonly IReadOnlyDictionary<string, string> BrowseModes = new Dictionary<string, string>
+    {
+        ["trending"] = "3", ["most_subscribed"] = "9", ["recent"] = "21",
+    };
+
+    /// <summary>Lists the Project Zomboid catalog, optionally restricted to items carrying all of <paramref name="tags"/>.</summary>
+    public Task<WorkshopSearch> BrowseAsync(string mode, int page, int perPage, IReadOnlyList<string> tags, CancellationToken token)
+    {
+        if (!BrowseModes.TryGetValue(mode, out var queryType)) throw new WorkshopException(400, "Unknown catalog view.");
+        return QueryAsync(queryType, "", Math.Max(1, page), Math.Clamp(perPage, 10, MaximumPerPage), tags, token);
+    }
+
+    public Task<WorkshopSearch> SearchAsync(string query, int page, int perPage, CancellationToken token) =>
+        QueryAsync(query.Length == 0 ? "3" : "12", query, page, perPage, [], token);
+
+    private async Task<WorkshopSearch> QueryAsync(string queryType, string query, int page, int perPage, IReadOnlyList<string> tags,
+        CancellationToken token)
     {
         var apiKey = configuration["Steam:WebApiKey"];
         if (string.IsNullOrWhiteSpace(apiKey)) throw new WorkshopException(501, "Searching by name is not configured.");
-        var key = $"workshop:search:{query.ToLowerInvariant()}:{page}:{perPage}";
+        var filter = string.Join(',', tags.Select(tag => tag.Trim()).Where(tag => tag.Length is > 0 and <= 64 && !tag.Contains(','))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(8));
+        var key = $"workshop:search:{queryType}:{query.ToLowerInvariant()}:{filter}:{page}:{perPage}";
         return (await cache.GetOrCreateAsync(key, async entry =>
         {
             entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(2);
             var parameters = new Dictionary<string, string>
             {
-                ["key"] = apiKey, ["query_type"] = query.Length == 0 ? "3" : "12", ["page"] = page.ToString(CultureInfo.InvariantCulture),
+                ["key"] = apiKey, ["query_type"] = queryType, ["page"] = page.ToString(CultureInfo.InvariantCulture),
                 ["numperpage"] = perPage.ToString(CultureInfo.InvariantCulture),
                 ["creator_appid"] = ProjectZomboidAppId.ToString(CultureInfo.InvariantCulture),
                 ["appid"] = ProjectZomboidAppId.ToString(CultureInfo.InvariantCulture),
                 ["search_text"] = query, ["cache_max_age_seconds"] = "120", ["return_details"] = "true", ["return_metadata"] = "true",
                 ["return_kv_tags"] = "true", ["return_tags"] = "true", ["return_vote_data"] = "true",
             };
+            if (queryType == "3") parameters["days"] = "7";
+            if (filter.Length > 0)
+            {
+                parameters["requiredtags"] = filter;
+                parameters["match_all_tags"] = "true";
+            }
             using var document = await SendAsync(HttpMethod.Get, "/IPublishedFileService/QueryFiles/v1/", null, parameters, token);
             var items = Records(document.RootElement, "publishedfiledetails").Select(Transform)
                 .Where(item => item.WorkshopId.Length > 0 && item.AppId == ProjectZomboidAppId && item.FileType != 2).ToArray();
