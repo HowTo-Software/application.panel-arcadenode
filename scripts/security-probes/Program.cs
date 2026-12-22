@@ -30,6 +30,20 @@ public static class Runner
     private const string Password = "SyntheticOnly123!";
     private static readonly List<object> Results = new();
     private static void Assert(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    /// <summary>Sends a request while the server is suspended: the state that still blocks file writes.</summary>
+    private static async Task<HttpResponseMessage> WhileSuspended(SecurityFixture fixture, Guid serverId, Func<Task<HttpResponseMessage>> send)
+    {
+        async Task Set(bool value)
+        {
+            using var scope = fixture.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<PanelDbContext>().Servers.Where(server => server.Id == serverId)
+                .ExecuteUpdateAsync(set => set.SetProperty(server => server.IsSuspended, value));
+        }
+        await Set(true);
+        try { return await send(); }
+        finally { await Set(false); }
+    }
+
     private static async Task Check(string name, Func<Task> action) { await action(); Results.Add(new { name, passed = true }); }
 
     public static async Task<int> Main(string[] eggFiles)
@@ -1082,11 +1096,11 @@ public static class Runner
                     "Storage measurement bypassed server ownership or node enrollment");
                 Assert(foreignUpload.StatusCode == HttpStatusCode.Forbidden && unavailableUpload.StatusCode == HttpStatusCode.ServiceUnavailable,
                     "Upload bypassed file route protections");
-                Assert(foreignEdit.StatusCode == HttpStatusCode.Forbidden && runningEdit.StatusCode == HttpStatusCode.Conflict,
-                    "A foreign user or running server reached the text editor");
+                Assert(foreignEdit.StatusCode == HttpStatusCode.Forbidden && runningEdit.StatusCode == HttpStatusCode.ServiceUnavailable,
+                    "A foreign user reached the text editor, or a running server could not be edited");
                 using var mediumEdit = await owner.PutAsJsonAsync(editRoute, new { content = new string('a', 300 * 1024), sha256 = new string('A', 64) });
                 using var hugeEdit = await owner.PutAsJsonAsync(editRoute, new { content = new string('a', 512 * 1024 + 1), sha256 = new string('A', 64) });
-                Assert(mediumEdit.StatusCode == HttpStatusCode.Conflict && hugeEdit.StatusCode == HttpStatusCode.BadRequest,
+                Assert(mediumEdit.StatusCode == HttpStatusCode.ServiceUnavailable && hugeEdit.StatusCode == HttpStatusCode.BadRequest,
                     "The text editor size limit is not 512 KiB");
             });
             await Check("Backups serialize requests and record receipts only for stopped, authorized servers", async () =>
@@ -1499,10 +1513,10 @@ public static class Runner
                     invalidMove.StatusCode == HttpStatusCode.BadRequest && fixture.SecondNode.Requests.Count == before,
                     "Invalid or unauthorized file changes reached a node");
 
-                using var running = await owner.PostAsJsonAsync(path + "/move", move);
-                Assert(running.StatusCode == HttpStatusCode.Conflict &&
+                using var running = await WhileSuspended(fixture, fixture.SecondServerId, () => owner.PostAsJsonAsync(path + "/move", move));
+                Assert(running.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Forbidden &&
                     !fixture.SecondNode.Requests.Skip(before).Any(r => r.Path.EndsWith("/files/move")),
-                    "A stale stopped status let a running server's files move");
+                    "A stale stopped status let a suspended server's files move");
 
                 fixture.SecondNode.ReportStopped = true;
                 using var created = await owner.PostAsJsonAsync(path + "/directories", directory);
@@ -1526,11 +1540,11 @@ public static class Runner
                 using var foreign = await other.PostAsJsonAsync(path, input);
                 using var traversal = await owner.PostAsJsonAsync(path, new { input.source, destination = "../elsewhere" });
                 using var same = await owner.PostAsJsonAsync(path, new { input.source, destination = input.source });
-                using var running = await owner.PostAsJsonAsync(path, input);
+                using var running = await WhileSuspended(fixture, fixture.SecondServerId, () => owner.PostAsJsonAsync(path, input));
                 Assert(unsigned.StatusCode == HttpStatusCode.Unauthorized && foreign.StatusCode == HttpStatusCode.Forbidden &&
                     traversal.StatusCode == HttpStatusCode.BadRequest && same.StatusCode == HttpStatusCode.BadRequest &&
-                    running.StatusCode == HttpStatusCode.Conflict && !fixture.SecondNode.Requests.Any(r => r.Path == nodePath),
-                    "An unauthorized, invalid or running copy reached the node");
+                    running.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Forbidden && !fixture.SecondNode.Requests.Any(r => r.Path == nodePath),
+                    "An unauthorized, invalid or suspended copy reached the node");
 
                 fixture.SecondNode.ReportStopped = true;
                 try
@@ -1560,12 +1574,12 @@ public static class Runner
                 using var invalidDirectory = await owner.PostAsJsonAsync(path, new { directory = "../elsewhere", selected.entries, selected.destination });
                 using var invalidEntry = await owner.PostAsJsonAsync(path, new { selected.directory, entries = new[] { "world/save.dat" }, selected.destination });
                 using var repeated = await owner.PostAsJsonAsync(path, new { selected.directory, entries = new[] { "world", "world" }, selected.destination });
-                using var running = await owner.PostAsJsonAsync(path, selected);
+                using var running = await WhileSuspended(fixture, fixture.SecondServerId, () => owner.PostAsJsonAsync(path, selected));
                 Assert(share.StatusCode == HttpStatusCode.NoContent && unsigned.StatusCode == HttpStatusCode.Unauthorized &&
                     createOnly.StatusCode == HttpStatusCode.Forbidden && invalidDirectory.StatusCode == HttpStatusCode.BadRequest &&
                     invalidEntry.StatusCode == HttpStatusCode.BadRequest && repeated.StatusCode == HttpStatusCode.BadRequest &&
-                    running.StatusCode == HttpStatusCode.Conflict && !fixture.SecondNode.Requests.Any(request => request.Path == nodePath),
-                    "An unauthorized, invalid or running archive reached its node");
+                    running.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Forbidden && !fixture.SecondNode.Requests.Any(request => request.Path == nodePath),
+                    "An unauthorized, invalid or suspended archive reached its node");
 
                 using var allowArchive = await owner.PutAsJsonAsync(memberPath, new { permissions = new[] { "file.archive" } });
                 fixture.SecondNode.ReportStopped = true;
@@ -1604,11 +1618,11 @@ public static class Runner
                 using var denied = await other.PostAsJsonAsync(path, input);
                 using var wrongFormat = await owner.PostAsJsonAsync(path, new { source = "world.dat", input.destination });
                 using var unsafeDestination = await owner.PostAsJsonAsync(path, new { input.source, destination = "../outside" });
-                using var running = await owner.PostAsJsonAsync(path, input);
+                using var running = await WhileSuspended(fixture, fixture.SecondServerId, () => owner.PostAsJsonAsync(path, input));
                 Assert(onlyCompress.StatusCode == HttpStatusCode.NoContent && denied.StatusCode == HttpStatusCode.Forbidden &&
                     wrongFormat.StatusCode == HttpStatusCode.BadRequest && unsafeDestination.StatusCode == HttpStatusCode.BadRequest &&
-                    running.StatusCode == HttpStatusCode.Conflict && !fixture.SecondNode.Requests.Any(request => request.Path == nodePath),
-                    "An invalid, unauthorized or running extraction reached the node");
+                    running.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Forbidden && !fixture.SecondNode.Requests.Any(request => request.Path == nodePath),
+                    "An invalid, unauthorized or suspended extraction reached the node");
                 using var allowExtract = await owner.PutAsJsonAsync(membership, new { permissions = new[] { "file.create" } });
                 fixture.SecondNode.ReportStopped = true;
                 try
@@ -1643,11 +1657,11 @@ public static class Runner
                 using var nested = await owner.PostAsJsonAsync(route, new { selected.directory, entries = new[] { "nested/old.txt" } });
                 using var duplicates = await owner.PostAsJsonAsync(route, new { selected.directory, entries = new[] { "old.txt", "old.txt" } });
                 using var oversized = await owner.PostAsJsonAsync(route, new { selected.directory, entries = Enumerable.Range(0, 41).Select(x => $"{x}.txt") });
-                using var running = await owner.PostAsJsonAsync(route, selected);
+                using var running = await WhileSuspended(fixture, fixture.SecondServerId, () => owner.PostAsJsonAsync(route, selected));
                 Assert(share.StatusCode == HttpStatusCode.NoContent && unsigned.StatusCode == HttpStatusCode.Unauthorized &&
                     wrongRight.StatusCode == HttpStatusCode.Forbidden && traversal.StatusCode == HttpStatusCode.BadRequest &&
                     nested.StatusCode == HttpStatusCode.BadRequest && duplicates.StatusCode == HttpStatusCode.BadRequest &&
-                    oversized.StatusCode == HttpStatusCode.BadRequest && running.StatusCode == HttpStatusCode.Conflict &&
+                    oversized.StatusCode == HttpStatusCode.BadRequest && running.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Forbidden &&
                     !fixture.SecondNode.Requests.Any(request => request.Path == nodeRoute), "An invalid deletion reached the node");
 
                 using var allow = await owner.PutAsJsonAsync(member, new { permissions = new[] { "file.delete" } });
@@ -1689,12 +1703,12 @@ public static class Runner
                 using var incorrectMode = await owner.PostAsJsonAsync(route, new { batch.directory, batch.entries, mode = "4750" });
                 using var traversal = await owner.PostAsJsonAsync(route, new { directory = "world/../..", batch.entries, batch.mode });
                 using var duplicate = await owner.PostAsJsonAsync(route, new { batch.directory, entries = new[] { "server.cfg", "server.cfg" }, batch.mode });
-                using var running = await owner.PostAsJsonAsync(route, batch);
+                using var running = await WhileSuspended(fixture, fixture.SecondServerId, () => owner.PostAsJsonAsync(route, batch));
                 Assert(share.StatusCode == HttpStatusCode.NoContent && unsigned.StatusCode == HttpStatusCode.Unauthorized &&
                     denied.StatusCode == HttpStatusCode.Forbidden && incorrectMode.StatusCode == HttpStatusCode.BadRequest &&
                     traversal.StatusCode == HttpStatusCode.BadRequest && duplicate.StatusCode == HttpStatusCode.BadRequest &&
-                    running.StatusCode == HttpStatusCode.Conflict && !fixture.SecondNode.Requests.Any(request => request.Path == nodeRoute),
-                    "An unauthorized, malformed or running-server mode change reached the node");
+                    running.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Forbidden && !fixture.SecondNode.Requests.Any(request => request.Path == nodeRoute),
+                    "An unauthorized, malformed or suspended-server mode change reached the node");
 
                 using var allow = await owner.PutAsJsonAsync(member, new { permissions = new[] { "file.update" } });
                 fixture.SecondNode.ReportStopped = true;
@@ -3002,6 +3016,36 @@ public static class Runner
                     var db = scope.ServiceProvider.GetRequiredService<PanelDbContext>();
                     Assert(!await db.Allocations.AnyAsync(a => a.NodeId == fixture.NodeId && a.Port >= 31000 && a.Port <= 31999), "Free ports of the range remained");
                     Assert(await db.Allocations.AnyAsync(a => a.Id == allocationId), "A port in use was removed with the free range");
+                }
+            });
+            await Check("Members are added by exact username, email or ID and emails are never returned", async () =>
+            {
+                var path = $"/api/servers/{fixture.ServerId}/members";
+                string name, email;
+                using (var scope = fixture.Services.CreateScope())
+                {
+                    var db = scope.ServiceProvider.GetRequiredService<PanelDbContext>();
+                    var account = await db.Users.SingleAsync(user => user.Id == fixture.OtherId);
+                    (name, email) = (account.Username, account.Email);
+                    await db.ServerMembers.Where(member => member.ServerId == fixture.ServerId && member.UserId == fixture.OtherId).ExecuteDeleteAsync();
+                }
+                async Task<HttpStatusCode> Add(HttpClient client, string identifier)
+                {
+                    using var response = await client.PostAsJsonAsync(path, new { identifier, permissions = Array.Empty<string>() });
+                    return response.StatusCode;
+                }
+                Assert(await Add(other, name) == HttpStatusCode.Forbidden, "An account without access added a member");
+                Assert(await Add(owner, "nobody@example.invalid") == HttpStatusCode.NotFound &&
+                    await Add(owner, name.ToUpperInvariant() + "x") == HttpStatusCode.NotFound &&
+                    await Add(owner, email.Split('@')[0] + "@") == HttpStatusCode.NotFound, "A partial or unknown identifier added an account");
+                foreach (var identifier in new[] { name, email, fixture.OtherId.ToString() })
+                {
+                    var status = await Add(owner, identifier);
+                    Assert(status == HttpStatusCode.NoContent, $"The exact identifier was refused: {identifier} {(int)status}");
+                    using var listed = await owner.GetAsync(path);
+                    Assert(!(await listed.Content.ReadAsStringAsync()).Contains(email, StringComparison.OrdinalIgnoreCase), "The member list exposed an email");
+                    using var removed = await owner.DeleteAsync($"{path}/{fixture.OtherId}");
+                    Assert(removed.IsSuccessStatusCode, "Removing the member failed");
                 }
             });
             await Check("A missing Docker start response is reconciled using the running container", async () =>

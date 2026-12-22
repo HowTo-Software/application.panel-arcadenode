@@ -254,6 +254,9 @@ try
             new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         options.AddPolicy("sensitive", context => RateLimitPartition.GetFixedWindowLimiter(ClientIp(context), _ =>
             new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+        // Slows guessing which usernames or emails exist.
+        options.AddPolicy("member-add", context => RateLimitPartition.GetFixedWindowLimiter(ClientIp(context), _ =>
+            new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         options.AddPolicy("backup-grant", context => RateLimitPartition.GetFixedWindowLimiter(ClientIp(context), _ =>
             new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         options.AddConcurrencyLimiter("backup-transfer", settings => { settings.PermitLimit = 8; settings.QueueLimit = 0; });

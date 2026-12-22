@@ -87,6 +87,11 @@ export const serverService = {
     await api.put(`/servers/${id}/members/${userId}`, { permissions, operation })
   },
 
+  /** Adds the account typed exactly by username, email or ID. */
+  addMember: async (id: string, identifier: string, permissions: string[]): Promise<void> => {
+    await api.post(`/servers/${id}/members`, { identifier, permissions })
+  },
+
   removeMember: async (id: string, userId: string): Promise<void> => {
     await api.delete(`/servers/${id}/members/${userId}`)
   },

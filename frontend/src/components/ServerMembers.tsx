@@ -62,7 +62,9 @@ export default function ServerMembers({ serverId, sharedPermissions }: { serverI
   const change = useMutation({
     mutationFn: (action: MemberChange) => action.operation === 'remove'
       ? serverService.removeMember(serverId, action.userId)
-      : serverService.setMemberPermissions(serverId, action.userId, action.permissions, action.operation),
+      // When creating, `userId` holds what was typed: username, email or ID.
+      : action.operation === 'create' ? serverService.addMember(serverId, action.userId, action.permissions)
+        : serverService.setMemberPermissions(serverId, action.userId, action.permissions, action.operation),
     onSuccess: (_, action) => {
       setNotice(action.operation === 'remove' ? t('Acesso revogado.') : t('Acesso salvo.'))
       if (action.operation !== 'remove' || editing?.userId === action.userId) resetEditor()
@@ -79,9 +81,11 @@ export default function ServerMembers({ serverId, sharedPermissions }: { serverI
     setPermissions([])
   }
 
+  const validTarget = operation === 'create' ? userId.trim().length > 0 : uuid.test(userId.trim())
+
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (canWrite && !preview && (!canList || members.isSuccess) && uuid.test(userId.trim()) && !change.isPending)
+    if (canWrite && !preview && (!canList || members.isSuccess) && validTarget && !change.isPending)
       change.mutate({ userId: userId.trim(), permissions, operation })
   }
 
@@ -123,11 +127,11 @@ export default function ServerMembers({ serverId, sharedPermissions }: { serverI
               <option value="create">{t('Adicionar membro')}</option><option value="update">{t('Editar acesso')}</option>
             </select>
           </label>}
-          <label className="block max-w-md text-sm">{t('ID da conta')}<input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-dark px-3 py-2 font-mono"
+          <label className="block max-w-md text-sm">{operation === 'create' ? t('Usuário, e-mail ou ID da conta') : t('ID da conta')}<input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-dark px-3 py-2 font-mono"
               value={userId} onChange={(event) => setUserId(event.target.value)} readOnly={!!editing}
-              disabled={change.isPending} maxLength={36} required />
+              disabled={change.isPending} maxLength={operation === 'create' ? 255 : 36} autoComplete="off" required />
           </label>
-          <p className="text-sm text-gray-400">{t('A conta encontra o próprio ID em Minha conta. Sem opções marcadas, ela pode ver o servidor e as estatísticas.')}</p>
+          <p className="text-sm text-gray-400">{operation === 'create' ? t('Escreva exatamente como está cadastrado. Sem opções marcadas, a conta só vê o servidor e as estatísticas.') : t('Sem opções marcadas, a conta só vê o servidor e as estatísticas.')}</p>
           {!canList && operation === 'update' && <p className="text-sm text-gray-400">{t('Selecione todas as permissões que a conta deve ter após a edição.')}</p>}
           <div className="grid gap-4 lg:grid-cols-2">
             {availableGroups.map(({ group, permissions: names }) => (
@@ -145,7 +149,7 @@ export default function ServerMembers({ serverId, sharedPermissions }: { serverI
             ))}
           </div>
           <div className="flex flex-wrap gap-2">
-            <button className="button button-primary" disabled={change.isPending || !uuid.test(userId.trim())}>
+            <button className="button button-primary" disabled={change.isPending || !validTarget}>
               {change.isPending ? t('Salvando…') : t('Salvar acesso')}
             </button>
             {editing && <button type="button" className="button button-secondary" disabled={change.isPending} onClick={resetEditor}>{t('Cancelar')}</button>}

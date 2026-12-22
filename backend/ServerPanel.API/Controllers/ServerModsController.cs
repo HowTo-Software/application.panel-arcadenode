@@ -152,7 +152,7 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
         var (target, denied) = await AuthorizeAsync(serverId, token);
         if (denied is not null) return denied;
         if (DetectGame(target!).Game != "project_zomboid") return Conflict(new { message = "Mods are only managed here for Project Zomboid." });
-        if (!CanEdit(target!)) return Conflict(new { message = "Stop the server before changing its mods." });
+        if (!CanEdit(target!)) return Conflict(new { message = "The server's mods cannot be changed right now." });
 
         await using var lockScope = scopes.CreateAsyncScope();
         var gate = lockScope.ServiceProvider.GetRequiredService<ServerOperationGate>();
@@ -163,7 +163,7 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
             target = await db.Servers.AsNoTracking().Where(row => row.Id == serverId).Select(row => new Target(row.NodeId, row.OwnerId, row.Status,
                 row.IsSuspended, row.MigrationPending, row.DockerImage, row.EnvironmentVariables, row.Egg != null ? row.Egg.Name : null)).SingleOrDefaultAsync(token);
             if (target is null) return NotFound();
-            if (!CanEdit(target)) return Conflict(new { message = "Stop the server before changing its mods." });
+            if (!CanEdit(target)) return Conflict(new { message = "The server's mods cannot be changed right now." });
 
             var found = await LocateConfigAsync(target, serverId, token);
             if (found.Status != HttpStatusCode.OK) return StatusCode((int)(found.Status == HttpStatusCode.NotFound ? HttpStatusCode.Conflict : found.Status),
@@ -203,7 +203,7 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
     }
 
     private static bool CanEdit(Target target) =>
-        target.Status is ServerStatus.Stopped or ServerStatus.Error && !target.IsSuspended && !target.MigrationPending;
+        target.Status is not (ServerStatus.Installing or ServerStatus.Suspended) && !target.IsSuspended && !target.MigrationPending;
 
     private static string[] Split(string? value) =>
         (value ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToArray();
@@ -220,8 +220,8 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
     private sealed record Located(HttpStatusCode Status, string? Path, Dictionary<string, string?>? Values, string? Sha256);
 
     /// <summary>
-    /// Fresh servers keep the file at data/Server/&lt;name&gt;.ini; volumes restored from Pterodactyl keep it at
-    /// .cache/Server/&lt;name&gt;.ini. The first location that exists wins.
+    /// The game writes to Zomboid/Server/&lt;name&gt;.ini. Older volumes keep it under data/Server (linked from Zomboid,
+    /// which the node refuses to follow) and volumes restored from Pterodactyl under .cache/Server. First one wins.
     /// </summary>
     private async Task<Located> LocateConfigAsync(Target target, Guid serverId, CancellationToken token)
     {
@@ -229,12 +229,14 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
         var name = environment.GetValueOrDefault("SERVER_NAME") ?? "";
         var safe = new string(name.Replace(' ', '_').Where(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-').ToArray());
         var names = new List<string>();
-        foreach (var candidate in new[] { safe.Length > 0 ? safe : "servertest", name })
+        // The name the entrypoint actually used comes first.
+        var used = environment.GetValueOrDefault("SERVER_NAME_SAFE") ?? "";
+        foreach (var candidate in new[] { used, safe.Length > 0 ? safe : "servertest", name })
             if (candidate.Length is > 0 and <= 128 && !candidate.Contains('/') && !candidate.Contains('\\') && !candidate.Contains("..") &&
                 !candidate.Any(char.IsControl) && !names.Contains(candidate)) names.Add(candidate);
 
         var last = HttpStatusCode.NotFound;
-        foreach (var root in new[] { "data/Server", ".cache/Server" })
+        foreach (var root in new[] { "Zomboid/Server", "data/Server", ".cache/Server" })
             foreach (var candidate in names)
             {
                 var path = $"{root}/{candidate}.ini";

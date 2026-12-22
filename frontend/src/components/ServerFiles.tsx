@@ -272,12 +272,12 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
   })
 
   const permissionStatus = changePermissions.error instanceof AxiosError ? changePermissions.error.response?.status : undefined
-  const permissionError = permissionStatus === 409 ? t('Pare o servidor antes de alterar as permissões.')
+  const permissionError = permissionStatus === 409 ? t('O servidor não aceita alterações de arquivos agora.')
     : permissionStatus === 405 ? t('A gravação está desativada neste node.')
       : permissionStatus === 404 ? t('Confira os itens selecionados e se o node oferece esse recurso.')
         : t('Não foi possível concluir a alteração. Confira as permissões na pasta.')
   const archiveStatus = archive.error instanceof AxiosError ? archive.error.response?.status : undefined
-  const archiveError = archiveStatus === 409 ? t('O nome já existe ou o servidor voltou a rodar.')
+  const archiveError = archiveStatus === 409 ? t('O nome já existe ou o servidor não aceita alterações agora.')
     : archiveStatus === 413 ? t('A seleção excede 512 MiB ou 20 mil entradas.')
       : archiveStatus === 404 ? t('Confira se a pasta e os itens selecionados ainda existem.')
         : archiveStatus === 405 ? t('A gravação está desativada neste node.')
@@ -285,14 +285,14 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
             : t('Não foi possível compactar. Confira o nome de destino e os itens selecionados.')
   const entryStatus = changeEntry.error instanceof AxiosError ? changeEntry.error.response?.status : undefined
   const deleteStatus = remove.error instanceof AxiosError ? remove.error.response?.status : undefined
-  const deleteError = deleteStatus === 409 ? t('Pare o servidor antes de excluir arquivos.')
+  const deleteError = deleteStatus === 409 ? t('O servidor não aceita alterações de arquivos agora.')
     : deleteStatus === 404 ? t('Confira se a pasta e os itens selecionados ainda existem.')
       : deleteStatus === 405 ? t('A gravação está desativada neste node.')
         : deleteStatus === 413 ? t('A seleção excede o limite de itens ou de profundidade.')
           : deleteStatus === 403 ? t('Você não tem permissão para excluir arquivos deste servidor.')
             : t('A exclusão não foi concluída. Confira o conteúdo da pasta.')
   const extraction = entryChange?.kind === 'extract'
-  const entryError = entryStatus === 409 ? t('O destino já existe ou o servidor voltou a rodar.')
+  const entryError = entryStatus === 409 ? t('O destino já existe ou o servidor não aceita alterações agora.')
     : entryStatus === 404 ? t('A origem ou a pasta de destino está indisponível.')
       : entryStatus === 405 ? t('A gravação está desativada neste node.')
         : entryStatus === 413 ? (extraction ? t('O arquivo excede os limites de extração.') : t('O arquivo excede o limite de cópia de 512 MiB.'))
@@ -300,7 +300,8 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
             : entryStatus === 400 ? t('Confira o nome ou o caminho informado.')
               : t('Não foi possível concluir a operação no volume do jogo.')
   const filesChanging = upload.isPending || queue !== null || changeEntry.isPending || archive.isPending || remove.isPending || saveEditor.isPending || changePermissions.isPending
-  const canChangeEntries = !isPreview && stopped && !suspended && !directoryChanged && !openEditor.isPending && !filesChanging
+  // Files may change while the game runs; it reads them again on the next start.
+  const canChangeEntries = !isPreview && !suspended && !directoryChanged && !openEditor.isPending && !filesChanging
   const canUpload = !isPreview && canCreate && !suspended
   const validDestination = entryChange && validGamePath(entryChange.destination) && (entryChange.kind === 'directory'
     ? !entryChange.destination.includes('/') : entryChange.source !== entryChange.destination)
@@ -444,10 +445,10 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
 
       {suspended && <p className="mb-3 text-sm text-gray-400">{t('O servidor está suspenso.')}</p>}
       {isPreview && <p className="mb-3 text-sm text-gray-400">{t('Downloads ficam disponíveis no painel conectado.')}</p>}
-      {!isPreview && !suspended && !stopped && (canCreate || canMove || canDelete || canArchive) && (
+      {!isPreview && !suspended && !stopped && (canCreate || canMove || canDelete) && (
         <p className="mb-3 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
-          <LockClosedIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {t('Servidor ligado: pare-o para renomear, excluir, compactar ou salvar arquivos. Upload e download continuam liberados.')}
+          <ArrowPathIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {t('Servidor ligado: as alterações nos arquivos valem a partir do próximo reinício.')}
         </p>
       )}
       <div aria-live="polite">
@@ -488,7 +489,7 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
       {editor ? (
         <form className="space-y-3 rounded-xl border border-panel-border bg-panel-card p-4" onSubmit={(event) => {
           event.preventDefault()
-          if (canCreate && stopped && !suspended && !filesChanging && unsaved && editorBytes <= maximumTextBytes)
+          if (canCreate && !suspended && !filesChanging && unsaved && editorBytes <= maximumTextBytes)
             saveEditor.mutate({ file: editor, content: editorContent })
         }}>
           <label htmlFor="server-file-editor" className="block break-all font-mono text-sm text-gray-300">/ {editor.path}{unsaved && ' •'}</label>
@@ -499,13 +500,13 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
           {saveEditor.isSuccess && !unsaved && <p className="text-sm text-gray-300" role="status">{t('Alterações salvas.')}</p>}
           {saveEditor.isError && <p role="alert" className="text-sm text-red-400">
             {saveStatus === 412 ? t('O arquivo mudou no node. Copie o rascunho antes de reabrir o arquivo.')
-              : saveStatus === 409 ? t('Pare o servidor antes de salvar.')
+              : saveStatus === 409 ? t('O servidor não aceita alterações de arquivos agora.')
                 : saveStatus === 405 ? t('A gravação está desativada no node.') : t('Não foi possível salvar o arquivo.')}
           </p>}
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className="button button-secondary" disabled={saveEditor.isPending}
               onClick={() => unsaved ? setConfirmDiscard(true) : closeEditor()}>{t('Voltar aos arquivos')}</button>
-            {canCreate && <button className="button button-primary" disabled={!stopped || suspended || filesChanging || !unsaved || editorBytes > maximumTextBytes}>
+            {canCreate && <button className="button button-primary" disabled={suspended || filesChanging || !unsaved || editorBytes > maximumTextBytes}>
               {saveEditor.isPending ? t('Salvando…') : t('Salvar arquivo')}
             </button>}
           </div>

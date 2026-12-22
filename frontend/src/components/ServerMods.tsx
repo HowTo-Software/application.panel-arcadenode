@@ -213,7 +213,8 @@ export function ServerMods({ server }: { server: Server }) {
             {save.isPending ? t('Salvando…') : t('Salvar alterações')}
           </button>
         </div>
-        {!canEdit && <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">{t('Pare o servidor para alterar os mods. Você pode montar a lista, mas só poderá salvá-la com o servidor parado.')}</p>}
+        {canEdit && state.data?.status === 'Running' && <p role="status" className="mt-3 text-sm text-gray-400">{t('Servidor ligado: a lista salva vale a partir do próximo reinício.')}</p>}
+        {!canEdit && <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">{t('Os mods não podem ser alterados agora (servidor suspenso ou em instalação).')}</p>}
         {withoutModId.length > 0 && <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
           {withoutModId.length === 1 ? t('Um item da Workshop não tem') : t('{length} itens da Workshop não têm', { length: withoutModId.length })}{' '}{t('Mod ID na lista e não será carregado pelo jogo:')}{' '}
           {withoutModId.map((id) => known[id]?.name ?? id).join(', ')}.
@@ -240,7 +241,7 @@ export function ServerMods({ server }: { server: Server }) {
                   <span className="text-xs text-amber-300">{t(adviceLabel[mod.recommendation])}</span>
                 </span>
                 {mod.modId && modIds.includes(mod.modId)
-                  ? <button className="button button-secondary" disabled={!canEdit} title={canEdit ? undefined : t('Pare o servidor para alterar os mods.')} onClick={() => removeFromLog(mod)}>{t('Remover da lista')}</button>
+                  ? <button className="button button-secondary" disabled={!canEdit} title={canEdit ? undefined : t('Os mods não podem ser alterados agora (servidor suspenso ou em instalação).')} onClick={() => removeFromLog(mod)}>{t('Remover da lista')}</button>
                   : <span className="text-xs text-gray-400">{mod.modId ? t('Já fora da lista') : t('Mod ID não encontrado nos arquivos do servidor')}</span>}
               </li>
             ))}
