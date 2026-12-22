@@ -20,9 +20,12 @@ ZOMBOID_DIR="${PZ_HOME}/Zomboid"
 STEAMCMD="/usr/bin/steamcmd"
 DIRECT_PORT="${STEAM_PORT:-${DIRECT_PORT:-16262}}"
 steam_mode=()
+ip_args=()
+# In Steam mode an explicit -ip 0.0.0.0 makes SteamGameServer.Init fail and the game exits without logging anything.
+# The game already listens on every interface by default.
 case "${NO_STEAM:-false}" in
     0|false) ;;
-    1|true) steam_mode=(-nosteam) ;;
+    1|true) steam_mode=(-nosteam); ip_args=(-ip 0.0.0.0) ;;
     *) echo '[ERROR] NO_STEAM must be 0, 1, false or true.' >&2; exit 1 ;;
 esac
 
@@ -164,7 +167,7 @@ if [ "${ARCADENODE_RESTORED_VOLUME:-false}" = "true" ]; then
             fi
         done
     fi
-    exec "$launcher" -servername "${SERVER_NAME_SAFE}" -ip 0.0.0.0 \
+    exec "$launcher" -servername "${SERVER_NAME_SAFE}" "${ip_args[@]}" \
         -port "${SERVER_PORT}" -udpport "${DIRECT_PORT}" -cachedir="${ZOMBOID_DIR}" "${steam_mode[@]}"
 fi
 
@@ -522,5 +525,5 @@ fi
 echo "[INFO] Starting Project Zomboid Server..."
 export HOME="${PZ_HOME}" USER=pzserver PZ_CACHE_DIR="${CACHE_DIR}"
 cd "${SERVER_DIR}"
-exec ./start-server.sh -servername "${SERVER_NAME_SAFE}" -adminpassword "${ADMIN_PASSWORD}" -ip 0.0.0.0 \
+exec ./start-server.sh -servername "${SERVER_NAME_SAFE}" -adminpassword "${ADMIN_PASSWORD}" "${ip_args[@]}" \
     -port "${SERVER_PORT}" -udpport "${DIRECT_PORT}" -cachedir="${ZOMBOID_DIR}" "${steam_mode[@]}"

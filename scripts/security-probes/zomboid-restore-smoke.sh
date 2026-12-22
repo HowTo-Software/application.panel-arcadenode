@@ -74,11 +74,10 @@ for layout in pterodactyl managed; do
     test "$(cat "$TEST_PZ_HOME/installation")" = "$installation"
     test -d "$TEST_PZ_HOME/.cache/arcadenode-java-tmp"
     grep -Fq -- "-Djava.io.tmpdir=\"$TEST_PZ_HOME/.cache/arcadenode-java-tmp\"" "$TEST_PZ_HOME/java-tool-options"
-    printf '%s\n' -servername "$SERVER_NAME" -ip 0.0.0.0 -port 16261 -udpport 16262 "-cachedir=$state" > "$scratch/expected-arguments"
+    printf '%s\n' -servername "$SERVER_NAME" -port 16261 -udpport 16262 "-cachedir=$state" > "$scratch/expected-arguments"
     cmp "$scratch/expected-arguments" "$TEST_PZ_HOME/arguments"
     NO_STEAM=true bash "$scratch/entrypoint.sh"
-    cp "$scratch/expected-arguments" "$scratch/non-steam-arguments"
-    printf '%s\n' -nosteam >> "$scratch/non-steam-arguments"
+    printf '%s\n' -servername "$SERVER_NAME" -ip 0.0.0.0 -port 16261 -udpport 16262 "-cachedir=$state" -nosteam > "$scratch/non-steam-arguments"
     cmp "$scratch/non-steam-arguments" "$TEST_PZ_HOME/arguments"
     if NO_STEAM='true -arbitrary-flag' bash "$scratch/entrypoint.sh" > "$scratch/rejected" 2>&1; then
         echo 'The restored Zomboid entrypoint accepted extra Steam mode arguments.' >&2
