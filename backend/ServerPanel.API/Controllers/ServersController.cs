@@ -518,6 +518,7 @@ public class ServersController : ControllerBase
         [Required, RegularExpression("\\A0?[0-7]{3}\\z")] string Mode);
 
     [HttpPut("{id:guid}/files/text")]
+    [RequestSizeLimit(4 * 1024 * 1024)]
     public async Task<IActionResult> EditTextFile(Guid id, [FromQuery] string path, [FromBody] TextEdit edit,
         [FromServices] NodeFileClient files, [FromServices] IServiceScopeFactory scopes, CancellationToken token)
     {
@@ -525,7 +526,7 @@ public class ServersController : ControllerBase
         if (server is null) return NotFound();
         if (!await CanAccessServerAsync(server, ServerPermission.FileCreate)) return Forbid();
         if (!SecurityLimits.ValidGamePath(path) || edit.Content is null || edit.Content.Contains('\0') ||
-            System.Text.Encoding.UTF8.GetByteCount(edit.Content) > 8192 ||
+            System.Text.Encoding.UTF8.GetByteCount(edit.Content) > 512 * 1024 ||
             edit.Sha256 is not { Length: 64 } || !edit.Sha256.All(char.IsAsciiHexDigit)) return BadRequest();
 
         await using var lockScope = scopes.CreateAsyncScope();

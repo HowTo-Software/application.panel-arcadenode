@@ -149,7 +149,7 @@ export const serverService = {
 
   listFiles: async (id: string, path: string, signal: AbortSignal, cursor: string | null, filter: string) => {
     const { data } = await api.get<{
-      entries: { name: string; isDirectory: boolean; mode?: string | null }[]
+      entries: { name: string; isDirectory: boolean; mode?: string | null; size?: number | null; modified?: string | null }[]
       truncated: boolean
       nextCursor?: string | null
     }>(
