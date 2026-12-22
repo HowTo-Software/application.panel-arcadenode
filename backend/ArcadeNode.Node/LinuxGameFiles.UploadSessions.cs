@@ -46,7 +46,7 @@ public sealed partial class LinuxGameFiles
         var options = new OpenOptions
         {
             Flags = CloseOnExec | OpenReadWrite | (create ? OpenCreate : 0UL),
-            Mode = 0x1a0, // 0640
+            Mode = create ? 0x1a0UL : 0UL, // 0640; openat2 rejects a mode (EINVAL) when nothing is created
             Resolve = Beneath | NoSymlinks | NoMagicLinks | NoMountCrossings
         };
         var descriptor = OpenRelative(OpenAt2, directory, name, in options, 24);

@@ -448,7 +448,7 @@ export default function ServerFiles({ serverId, suspended, stopped, visible, per
       {!isPreview && !suspended && !stopped && (canCreate || canMove || canDelete) && (
         <p className="mb-3 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
           <ArrowPathIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {t('Servidor ligado: as alterações nos arquivos valem a partir do próximo reinício.')}
+          {t('Servidor ligado: as alterações nos arquivos valem a partir do próximo reinício. Se ele acabou de ligar, espere o jogo terminar de carregar antes de salvar o .ini.')}
         </p>
       )}
       <div aria-live="polite">

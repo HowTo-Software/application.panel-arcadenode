@@ -1114,7 +1114,7 @@ export const en: Record<string, string> = {
   "Nome do arquivo": "File name",
   "Conteúdo": "Content",
   "Criar arquivo": "Create file",
-  "Servidor ligado: as alterações nos arquivos valem a partir do próximo reinício.": "The server is running: file changes apply from the next restart.",
+  "Servidor ligado: as alterações nos arquivos valem a partir do próximo reinício. Se ele acabou de ligar, espere o jogo terminar de carregar antes de salvar o .ini.": "The server is running: file changes apply from the next restart. If it has just started, wait for the game to finish loading before saving the .ini.",
   "O servidor não aceita alterações de arquivos agora.": "The server's files cannot be changed right now.",
   "O nome já existe ou o servidor não aceita alterações agora.": "The name already exists or the server cannot be changed right now.",
   "O destino já existe ou o servidor não aceita alterações agora.": "The destination already exists or the server cannot be changed right now.",
