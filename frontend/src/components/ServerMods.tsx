@@ -314,7 +314,7 @@ export function ServerMods({ server }: { server: Server }) {
         </div>
       )}
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,20rem)]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,20rem)]">
         <main className={`${card} min-w-0 space-y-3`}>
           <nav className="flex flex-wrap gap-2" aria-label={t('Catálogo da Workshop')}>
             {browseTabs.map(([value, label]) => (
