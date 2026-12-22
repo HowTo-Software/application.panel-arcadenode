@@ -213,7 +213,7 @@ export function ServerMods({ server }: { server: Server }) {
             {save.isPending ? t('Salvando…') : t('Salvar alterações')}
           </button>
         </div>
-        {canEdit && state.data?.status === 'Running' && <p role="status" className="mt-3 text-sm text-gray-400">{t('Servidor ligado: a lista salva vale a partir do próximo reinício.')}</p>}
+        {canEdit && state.data?.status === 'Running' && <p role="status" className="mt-3 text-sm text-gray-400">{t('Servidor ligado: a lista salva vale a partir do próximo reinício. Se ele acabou de ligar, espere o jogo terminar de carregar antes de salvar.')}</p>}
         {!canEdit && <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">{t('Os mods não podem ser alterados agora (servidor suspenso ou em instalação).')}</p>}
         {withoutModId.length > 0 && <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
           {withoutModId.length === 1 ? t('Um item da Workshop não tem') : t('{length} itens da Workshop não têm', { length: withoutModId.length })}{' '}{t('Mod ID na lista e não será carregado pelo jogo:')}{' '}

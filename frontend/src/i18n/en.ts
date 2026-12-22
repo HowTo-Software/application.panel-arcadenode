@@ -1125,5 +1125,5 @@ export const en: Record<string, string> = {
   "Somente administradores. Não tem volta: o servidor, os backups e os bancos de dados dele são removidos.": "Administrators only. This cannot be undone: the server, its backups and its databases are removed.",
   "Isto não tem volta. O servidor {name}, os backups e os bancos de dados dele serão removidos. Baixe o que quiser guardar antes de continuar.": "This cannot be undone. The server {name}, its backups and its databases will be removed. Download anything you want to keep first.",
   "Os mods não podem ser alterados agora (servidor suspenso ou em instalação).": "Mods cannot be changed right now (server suspended or installing).",
-  "Servidor ligado: a lista salva vale a partir do próximo reinício.": "The server is running: the saved list applies from the next restart.",
+  "Servidor ligado: a lista salva vale a partir do próximo reinício. Se ele acabou de ligar, espere o jogo terminar de carregar antes de salvar.": "The server is running: the saved list applies from the next restart. If it has just started, wait for the game to finish loading before saving.",
 }
