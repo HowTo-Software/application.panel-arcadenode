@@ -1030,8 +1030,14 @@ public static class Runner
                 var dueAt = new DateTime(2026, 11, 25, 0, 0, 0, DateTimeKind.Utc);
                 using var paused = await owner.PutAsJsonAsync($"{path}/{id}/activity", new { isActive = false });
                 Assert(paused.StatusCode == HttpStatusCode.NoContent, "Schedule did not pause");
+                using var pausedRun = await owner.PostAsync($"{path}/{id}/run", null);
+                Assert(pausedRun.StatusCode == HttpStatusCode.Conflict, "A paused schedule was run on demand");
                 using var resumed = await owner.PutAsJsonAsync($"{path}/{id}/activity", new { isActive = true });
                 Assert(resumed.StatusCode == HttpStatusCode.NoContent, "Schedule did not resume");
+                using var foreignRun = await other.PostAsync($"{path}/{id}/run", null);
+                using var ownerRun = await owner.PostAsync($"{path}/{id}/run", null);
+                Assert(foreignRun.StatusCode == HttpStatusCode.Forbidden && ownerRun.StatusCode == HttpStatusCode.Accepted,
+                    "Run now was not limited to users with access to the schedule");
 
                 var beforeCount = fixture.FirstNode.Requests.Count(r => r.Path.Contains("/restart"));
                 using var scope = fixture.Services.CreateScope();
