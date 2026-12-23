@@ -3468,15 +3468,10 @@ public static class Runner
                 var listing = await admin.GetStringAsync("/api/admin/settings");
                 Assert(listing.Contains("\"value\":45") && listing.Contains("\"default\":180"), "The stored setting was not listed");
             });
-            await Check("Reinstall is limited to the owner and demands the server name before deleting files", async () =>
+            await Check("Reinstall is limited to the owner", async () =>
             {
-                var path = $"/api/servers/{fixture.ServerId}/reinstall";
-                using var foreign = await other.PostAsJsonAsync(path, new { wipeData = false });
+                using var foreign = await other.PostAsJsonAsync($"/api/servers/{fixture.ServerId}/reinstall", new { });
                 Assert(foreign.StatusCode == HttpStatusCode.Forbidden, "A foreign account reinstalled a server");
-                using var unconfirmed = await owner.PostAsJsonAsync(path, new { wipeData = true });
-                Assert(unconfirmed.StatusCode == HttpStatusCode.BadRequest, "Files could be wiped without confirming the server name");
-                using var wrongName = await owner.PostAsJsonAsync(path, new { wipeData = true, confirm = "not the name" });
-                Assert(wrongName.StatusCode == HttpStatusCode.BadRequest, "A wrong confirmation wiped the files");
             });
             await Check("Server databases belong to the owner, need a configured host and never expose a stored password", async () =>
             {

@@ -1,26 +1,25 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
+import { ArrowPathIcon } from '@heroicons/react/24/outline'
 import api from '@/lib/httpClient'
 import { getErrorMessage } from '@/lib/errorHandler'
 import { useI18n } from '@/i18n'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import type { Server } from '@/types'
 
-/** Recreates the container from the approved image. Deleting the files needs the server name typed in; the API checks it too. */
+/** Recreates the container from the approved image. The server's files are never deleted here. */
 export function ServerReinstall({ server }: { server: Server }) {
   const { t } = useI18n()
   const client = useQueryClient()
-  const [wipe, setWipe] = useState(false)
-  const [confirm, setConfirm] = useState('')
+  const [open, setOpen] = useState(false)
   const stopped = server.status === 'Stopped' && !server.isSuspended
-  const ready = stopped && (!wipe || confirm.trim() === server.name)
+  const zomboid = /zomboid/i.test(server.dockerImage)
 
   const run = useMutation({
-    mutationFn: () => api.post(`/servers/${server.id}/reinstall`, { wipeData: wipe, confirm: wipe ? confirm.trim() : undefined }),
+    mutationFn: () => api.post(`/servers/${server.id}/reinstall`, {}),
     onSuccess: () => {
-      toast.success(wipe ? t('Servidor reinstalado e arquivos apagados.') : t('Servidor reinstalado. Os arquivos foram mantidos.'))
-      setWipe(false)
-      setConfirm('')
+      toast.success(zomboid ? t('Reinstalação pronta. Inicie o servidor para o jogo ser verificado e baixado.') : t('Servidor reinstalado. Os arquivos foram mantidos.'))
       void client.invalidateQueries({ queryKey: ['server', server.id] })
       void client.invalidateQueries({ queryKey: ['servers'] })
     },
@@ -28,26 +27,28 @@ export function ServerReinstall({ server }: { server: Server }) {
   })
 
   return (
-    <div className="surface-panel server-settings">
-      <div className="panel-heading"><h2>{t('Reinstalar servidor')}</h2></div>
-      <p className="panel-description">{t('Recria o container a partir da imagem aprovada. Por padrão os arquivos são mantidos.')}</p>
-      {!stopped && <p role="status" className="text-sm text-amber-300">{t('Pare o servidor para reinstalar.')}</p>}
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={wipe} onChange={(event) => setWipe(event.target.checked)} />
-        {t('Apagar também todos os arquivos do servidor (não pode ser desfeito)')}
-      </label>
-      {wipe && (
-        <>
-          <label className="field-label" htmlFor="reinstall-confirm">{t('Digite o nome do servidor para confirmar: {name}', { name: server.name })}</label>
-          <input id="reinstall-confirm" className="form-input" value={confirm} autoComplete="off" onChange={(event) => setConfirm(event.target.value)} />
-        </>
-      )}
-      <div className="form-footer">
-        <span />
-        <button className={wipe ? 'button button-danger' : 'button button-secondary'} disabled={!ready || run.isPending} onClick={() => run.mutate()}>
-          {run.isPending ? t('Reinstalando...') : t('Reinstalar')}
-        </button>
-      </div>
-    </div>
+    <section className="mt-5 rounded-xl border border-amber-500/40 bg-amber-500/5 p-5" aria-labelledby="reinstall-server-heading">
+      <h3 id="reinstall-server-heading" className="font-semibold text-amber-300">{t('Reinstalar servidor')}</h3>
+      <p className="mt-1 text-sm text-gray-400">
+        {zomboid
+          ? t('Reinstala os arquivos do jogo. Não é um wipe: saves, configurações (pastas Saves e Server) e mods são mantidos.')
+          : t('Recria o container a partir da imagem aprovada. Não é um wipe: os arquivos são mantidos.')}
+      </p>
+      <button type="button" className="button mt-3 border-amber-500/50 bg-amber-500/15 text-amber-200" disabled={!stopped || run.isPending}
+        title={!stopped ? t('Pare o servidor para reinstalar.') : undefined} onClick={() => setOpen(true)}>
+        <ArrowPathIcon className={run.isPending ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
+        {run.isPending ? t('Reinstalando...') : t('Reinstalar servidor')}
+      </button>
+      <ConfirmDialog
+        open={open}
+        pending={run.isPending}
+        title={t('Reinstalar o servidor?')}
+        description={t('O servidor {name} será reinstalado. Saves e configurações são mantidos.', { name: server.name })}
+        confirmLabel={t('Reinstalar')}
+        pendingLabel={t('Reinstalando...')}
+        onCancel={() => setOpen(false)}
+        onConfirm={() => { setOpen(false); run.mutate() }}
+      />
+    </section>
   )
 }
