@@ -234,7 +234,7 @@ export default function ServerDetail() {
       serverService.power(id, action),
     onSuccess: (result) => {
       if (result.success === false) {
-        toast.error(t('O servidor não confirmou a operação. Verifique os logs.'))
+        toast.error(t('O servidor não confirmou a operação. Se o jogo travou, use Forçar parada e inicie de novo.'))
         return
       }
       toast.success(t('Operação enviada ao servidor'))

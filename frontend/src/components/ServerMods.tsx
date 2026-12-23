@@ -185,7 +185,9 @@ export function ServerMods({ server }: { server: Server }) {
       await api.put(base, { workshopIds, modIds, revision })
       if (!restart) return { restarted: false, restartError: '' }
       try {
-        await api.post(`/servers/${server.id}/power`, { action: 'restart' }, { timeout: 145_000 })
+        const { data } = await api.post(`/servers/${server.id}/power`, { action: 'restart' }, { timeout: 145_000 })
+        if (data?.success === false)
+          return { restarted: false, restartError: t('A lista foi salva, mas o servidor não confirmou o reinício. Se o jogo travou, use Forçar parada e inicie de novo.') }
         return { restarted: true, restartError: '' }
       } catch (error) {
         return { restarted: false, restartError: messageOf(error, t('A lista foi salva, mas não foi possível reiniciar o servidor.')) }
