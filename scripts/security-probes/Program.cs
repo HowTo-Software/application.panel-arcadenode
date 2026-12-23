@@ -3341,6 +3341,13 @@ public static class Runner
                 Assert(ServerPanel.API.Services.Mods.ZomboidModIds.ParseModInfoDetails(System.Text.Encoding.UTF8.GetBytes("id=Bad;Id")) is null, "An id with a semicolon was accepted");
                 return Task.CompletedTask;
             });
+            await Check("mod.info is looked for in the newest Build 42 folder first, then the root and common", () =>
+            {
+                var paths = ServerPanel.API.Services.Mods.ZomboidInstalledMods.InfoPaths(["common", "42", "media", "42.13", "41", "42.2"]);
+                Assert(paths.SequenceEqual(["42.13/mod.info", "42.2/mod.info", "42/mod.info", "mod.info", "common/mod.info"]), string.Join(",", paths));
+                Assert(ServerPanel.API.Services.Mods.ZomboidInstalledMods.InfoPaths(["media"]).SequenceEqual(["mod.info"]), "A Build 41 layout lost the root file");
+                return Task.CompletedTask;
+            });
             await Check("Provisioning keys order from the plan catalog only, are idempotent per external id, see only their own orders and cancel before delete", async () =>
             {
                 string ownerEmail;
