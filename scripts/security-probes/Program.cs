@@ -3472,6 +3472,13 @@ public static class Runner
             {
                 using var foreign = await other.PostAsJsonAsync($"/api/servers/{fixture.ServerId}/reinstall", new { });
                 Assert(foreign.StatusCode == HttpStatusCode.Forbidden, "A foreign account reinstalled a server");
+                var wipe = $"/api/servers/{fixture.ServerId}/wipe";
+                using var foreignWipe = await other.PostAsJsonAsync(wipe, new { confirm = "anything" });
+                Assert(foreignWipe.StatusCode == HttpStatusCode.Forbidden, "A foreign account wiped a server");
+                using var unconfirmed = await owner.PostAsJsonAsync(wipe, new { });
+                Assert(unconfirmed.StatusCode == HttpStatusCode.BadRequest, "A wipe ran without the server name");
+                using var wrongName = await owner.PostAsJsonAsync(wipe, new { confirm = "not the name" });
+                Assert(wrongName.StatusCode == HttpStatusCode.BadRequest, "A wrong confirmation wiped the server");
             });
             await Check("Server databases belong to the owner, need a configured host and never expose a stored password", async () =>
             {

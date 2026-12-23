@@ -109,48 +109,25 @@ function ServerSettings({ server }: { server: Server }) {
       ),
   })
   return (
-    <div className="surface-panel server-settings">
-      <div className="panel-heading">
-        <Cog6ToothIcon />
-        <h2>{t('Configurações do servidor')}</h2>
-      </div>
-      <p className="panel-description">{t('Personalize a identificação do seu servidor no painel.')}</p>
+    <div className="surface-panel server-settings !p-4">
       <form
+        className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"
         onSubmit={(event) => {
           event.preventDefault()
           mutation.mutate()
         }}
       >
-        <label className="field-label" htmlFor="server-name">{t('Nome do servidor')}</label>
-        <input
-          id="server-name"
-          className="form-input"
-          required
-          maxLength={100}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-        <label className="field-label" htmlFor="server-description">{t('Descrição')}</label>
-        <textarea
-          id="server-description"
-          className="form-input"
-          rows={4}
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-        />
-        <div className="form-footer">
-          <span>{t('Alterações nos limites são gerenciadas pela administração.')}</span>
-          <button
-            className="button button-primary"
-            disabled={
-              mutation.isPending ||
-              !name.trim() ||
-              (name === server.name && description === server.description)
-            }
-          >
-            {mutation.isPending ? t('Salvando...') : t('Salvar alterações')}
-          </button>
+        <div>
+          <label className="field-label !mb-1 !mt-0" htmlFor="server-name">{t('Nome do servidor')}</label>
+          <input id="server-name" className="form-input" required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} />
         </div>
+        <div>
+          <label className="field-label !mb-1 !mt-0" htmlFor="server-description">{t('Descrição')}</label>
+          <textarea id="server-description" className="form-input resize-y" rows={1} value={description} onChange={(event) => setDescription(event.target.value)} />
+        </div>
+        <button className="button button-primary" disabled={mutation.isPending || !name.trim() || (name === server.name && description === server.description)}>
+          {mutation.isPending ? t('Salvando...') : t('Salvar')}
+        </button>
       </form>
     </div>
   )
@@ -624,17 +601,19 @@ export default function ServerDetail() {
             <>
               <ServerSettings key={server.id} server={server} />
               {isAdmin && <ServerResourcesPanel key={`res-${server.id}`} server={server} />}
+              <div className="mt-4 grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
               {(isAdmin || user?.id === server.ownerId) && <ServerReinstall key={`re-${server.id}`} server={server} />}
               {isAdmin && (
-                <section className="mt-5 rounded-xl border border-red-500/40 bg-red-500/5 p-5" aria-labelledby="delete-server-heading">
+                <section className="flex flex-col rounded-xl border border-red-500/40 bg-red-500/5 p-4" aria-labelledby="delete-server-heading">
                   <h3 id="delete-server-heading" className="font-semibold text-red-300">{t('Excluir servidor')}</h3>
-                  <p className="mt-1 text-sm text-gray-400">{t('Somente administradores. Não tem volta: o servidor, os backups e os bancos de dados dele são removidos.')}</p>
-                  <button type="button" className="button button-danger mt-3" disabled={server.status !== 'Stopped'}
+                  <p className="mb-3 mt-1 text-sm text-gray-400">{t('Somente administradores. Não tem volta: o servidor, os backups e os bancos de dados dele são removidos.')}</p>
+                  <button type="button" className="button button-danger mt-auto self-start" disabled={server.status !== 'Stopped'}
                     title={server.status !== 'Stopped' ? t('Pare o servidor antes de excluí-lo') : undefined}
                     onClick={() => setDeleteOpen(true)}>
                     <TrashIcon className="h-4 w-4" />{t('Excluir servidor')}</button>
                 </section>
               )}
+              </div>
             </>
           )}
           {accessibleTabs.files && (tab === 'files' || openedFileServer === server.id) && (
