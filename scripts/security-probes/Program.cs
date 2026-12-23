@@ -3348,6 +3348,18 @@ public static class Runner
                 Assert(ServerPanel.API.Services.Mods.ZomboidInstalledMods.InfoPaths(["media"]).SequenceEqual(["mod.info"]), "A Build 41 layout lost the root file");
                 return Task.CompletedTask;
             });
+            await Check("The public Workshop page gives item numbers in order without a Steam key, and a changed page is an error", () =>
+            {
+                var quote = new string('\\', 3) + "\"";
+                var html = $"{quote}total_count{quote}:79066,{quote}results{quote}:[{{{quote}publishedfileid{quote}:{quote}3859134636{quote}}},{{{quote}publishedfileid{quote}:{quote}2169435993{quote}}}]";
+                var (ids, total) = ServerPanel.API.Services.Mods.SteamWorkshopClient.ParseBrowsePage(html);
+                Assert(total == 79066 && ids.SequenceEqual(["3859134636", "2169435993"]), "The page was not read");
+                var empty = ServerPanel.API.Services.Mods.SteamWorkshopClient.ParseBrowsePage($"{quote}total_count{quote}:0,{quote}results{quote}:[]");
+                Assert(empty.Total == 0 && empty.Ids.Length == 0, "An empty search was not read");
+                try { ServerPanel.API.Services.Mods.SteamWorkshopClient.ParseBrowsePage("<html>sign in</html>"); Assert(false, "An unreadable page passed"); }
+                catch (ServerPanel.API.Services.Mods.WorkshopException error) { Assert(error.Status == 502, "Wrong status"); }
+                return Task.CompletedTask;
+            });
             await Check("Provisioning keys order from the plan catalog only, are idempotent per external id, see only their own orders and cancel before delete", async () =>
             {
                 string ownerEmail;

@@ -13,7 +13,6 @@ interface ModsState {
   supported: boolean
   game: string
   configFound?: boolean
-  searchEnabled: boolean
   path?: string
   status?: string
   canEdit?: boolean
@@ -101,11 +100,9 @@ export function ServerMods({ server }: { server: Server }) {
     else if (!same(previous, next)) { serverLists.current = next; setChangedOutside(true) }
   }, [state.data, adopt])
 
-  const searchEnabled = state.data?.searchEnabled === true
   const canEdit = state.data?.canEdit === true
   const running = state.data?.status === 'Running'
-  // Browsing needs a Steam key; without one the page opens on what the server already has.
-  const mode: CatalogMode = chosenMode ?? (searchEnabled ? 'trending' : 'installed')
+  const mode: CatalogMode = chosenMode ?? 'trending'
 
   const remember = useCallback((items: WorkshopItem[]) => {
     setKnown((current) => ({ ...current, ...Object.fromEntries(items.map((item) => [item.workshopId, item])) }))
@@ -320,25 +317,22 @@ export function ServerMods({ server }: { server: Server }) {
         <main className={`${card} min-w-0 space-y-3`}>
           <nav className="flex flex-wrap gap-2" aria-label={t('Catálogo da Workshop')}>
             {browseTabs.map(([value, label]) => (
-              <button key={value} type="button" className={chip(mode === value)} aria-pressed={mode === value} disabled={!searchEnabled} onClick={() => setChosenMode(value)}>{t(label)}</button>
+              <button key={value} type="button" className={chip(mode === value)} aria-pressed={mode === value} onClick={() => setChosenMode(value)}>{t(label)}</button>
             ))}
             <button type="button" className={chip(mode === 'installed')} aria-pressed={mode === 'installed'} onClick={() => setChosenMode('installed')}>{t('Instalados')} ({workshopIds.length})</button>
           </nav>
 
-          {searchEnabled && (
-            <div className="flex flex-wrap gap-1.5" aria-label={t('Categorias')}>
-              <button type="button" className={chip(tags.length === 0)} onClick={() => setTags([])}>{t('Todos')}</button>
-              {categories.map((tag) => <button key={tag} type="button" className={chip(tags.includes(tag))} aria-pressed={tags.includes(tag)} onClick={() => toggleTag(tag)}>{tag}</button>)}
-            </div>
-          )}
+          <div className="flex flex-wrap gap-1.5" aria-label={t('Categorias')}>
+            <button type="button" className={chip(tags.length === 0)} onClick={() => setTags([])}>{t('Todos')}</button>
+            {categories.map((tag) => <button key={tag} type="button" className={chip(tags.includes(tag))} aria-pressed={tags.includes(tag)} onClick={() => toggleTag(tag)}>{tag}</button>)}
+          </div>
 
           <form className="flex flex-wrap gap-2" onSubmit={runSearch}>
             <label className="sr-only" htmlFor="workshop-search">{t('Link, número ou nome')}</label>
             <input id="workshop-search" value={search} onChange={(event) => setSearch(event.target.value)} maxLength={300} className={field}
-              placeholder={searchEnabled ? t('Link, número ou nome do mod') : t('Link ou número do item da Workshop')} />
+              placeholder={t('Link, número ou nome do mod')} />
             <button className="button button-secondary" disabled={!search.trim()}>{t('Buscar')}</button>
           </form>
-          {!searchEnabled && <p className="text-xs text-gray-400">{t('O catálogo e a busca por nome precisam de uma chave da Steam Web API configurada no painel. Links, números e coleções já funcionam.')}</p>}
 
           {canEdit && (
             <details className="rounded-lg border border-panel-border p-3">

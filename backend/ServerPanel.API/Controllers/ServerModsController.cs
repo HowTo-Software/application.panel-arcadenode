@@ -58,11 +58,11 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
         {
             var found = await LocateConfigAsync(target!, serverId, token);
             if (found.Status == HttpStatusCode.NotFound)
-                return Ok(new { supported = true, game = game.Game, configFound = false, searchEnabled = steam.SearchEnabled, status = target!.Status.ToString() });
+                return Ok(new { supported = true, game = game.Game, configFound = false, status = target!.Status.ToString() });
             if (found.Status != HttpStatusCode.OK) return StatusCode((int)found.Status);
             return Ok(new
             {
-                supported = true, game = game.Game, configFound = true, searchEnabled = steam.SearchEnabled, path = found.Path,
+                supported = true, game = game.Game, configFound = true, path = found.Path,
                 status = target!.Status.ToString(), canEdit = CanEdit(target),
                 workshopIds = Split(found.Values!["WorkshopItems"]), modIds = Split(found.Values["Mods"]), revision = found.Sha256,
             });
@@ -103,7 +103,7 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
         catch (WorkshopException error) { return StatusCode(error.Status, new { message = error.Message }); }
     }
 
-    /// <summary>The Workshop catalog (trending, most subscribed, recently updated). Needs a Steam Web API key.</summary>
+    /// <summary>The Workshop catalog (trending, most subscribed, recently updated).</summary>
     [HttpGet("workshop/browse")]
     public async Task<IActionResult> Browse(Guid serverId, [FromQuery, Required, StringLength(32)] string mode, [FromQuery] int page,
         [FromQuery, MaxLength(8)] string[]? tags, CancellationToken token)
