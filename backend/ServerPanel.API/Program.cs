@@ -59,8 +59,20 @@ try
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     builder.Services.AddExceptionHandler<ApiExceptionHandler>();
     builder.Services.AddProblemDetails();
-    builder.Services.AddDbContext<PanelDbContext>(options => options.UseSqlServer(connection,
-        sql => sql.CommandTimeout(30)));
+    // The database is SQL Server by default; Database:Provider=PostgreSQL switches to PostgreSQL (its own migrations).
+    var databaseProvider = builder.Configuration["Database:Provider"];
+    var usePostgres = ServerPanel.API.Data.PostgresSupport.IsPostgres(databaseProvider);
+    if (!usePostgres && !string.IsNullOrWhiteSpace(databaseProvider) && !string.Equals(databaseProvider, "SqlServer", StringComparison.OrdinalIgnoreCase))
+        throw new InvalidOperationException("Database:Provider must be SqlServer or PostgreSQL.");
+    if (usePostgres)
+    {
+        ServerPanel.API.Data.PostgresSupport.EnableLegacyTimestamps();
+        builder.Services.AddDbContext<PanelDbContext, ServerPanel.API.Data.PostgresPanelDbContext>(options => options.UseNpgsql(connection,
+            sql => sql.CommandTimeout(30)));
+    }
+    else
+        builder.Services.AddDbContext<PanelDbContext>(options => options.UseSqlServer(connection,
+            sql => sql.CommandTimeout(30)));
     builder.Services.AddSingleton<ICartridgeService, CartridgeService>();
     var dataProtection = builder.Services.AddDataProtection().SetApplicationName("ArcadeNode");
     if (builder.Configuration["Security:DataProtectionKeyDirectory"] is { Length: > 0 } keyDirectory)
@@ -68,10 +80,20 @@ try
 
     if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing"))
     {
-        var sql = new SqlConnectionStringBuilder(connection);
-        if (string.Equals(sql.UserID, "sa", StringComparison.OrdinalIgnoreCase) || sql.TrustServerCertificate ||
-            sql.Encrypt == SqlConnectionEncryptOption.Optional)
-            throw new InvalidOperationException("Production requires a dedicated SQL identity and verified encrypted database connections.");
+        if (usePostgres)
+        {
+            var pg = new Npgsql.NpgsqlConnectionStringBuilder(connection);
+            if (string.Equals(pg.Username, "postgres", StringComparison.OrdinalIgnoreCase) || pg.TrustServerCertificate ||
+                pg.SslMode is not (Npgsql.SslMode.VerifyCA or Npgsql.SslMode.VerifyFull))
+                throw new InvalidOperationException("Production requires a dedicated PostgreSQL role and verified encrypted database connections (SSL Mode=VerifyFull).");
+        }
+        else
+        {
+            var sql = new SqlConnectionStringBuilder(connection);
+            if (string.Equals(sql.UserID, "sa", StringComparison.OrdinalIgnoreCase) || sql.TrustServerCertificate ||
+                sql.Encrypt == SqlConnectionEncryptOption.Optional)
+                throw new InvalidOperationException("Production requires a dedicated SQL identity and verified encrypted database connections.");
+        }
     }
 
     if (importCommand.Length == 1)
@@ -140,6 +162,15 @@ try
         var db = scope.ServiceProvider.GetRequiredService<PanelDbContext>();
         startupPoint = DiagnosticPoints.Migration;
         await db.Database.MigrateAsync();
+        try
+        {
+            var added = await ServerPanel.API.Services.AllocationBackfill.RunAsync(db, new DockerEnrollment(builder.Configuration, builder.Environment));
+            if (added > 0) Console.WriteLine($"Allocation backfill: {added} main port(s) registered.");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.DataAnnotations.ValidationException or InvalidOperationException)
+        {
+            Console.Error.WriteLine("Allocation backfill skipped: " + ex.GetType().Name);
+        }
         if (!await db.Users.AnyAsync(u => u.Role == UserRole.SuperAdmin))
         {
             var password = builder.Configuration["Seed:AdminPasswordFile"] is { Length: > 0 } seedFile
@@ -223,6 +254,9 @@ try
             new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         options.AddPolicy("sensitive", context => RateLimitPartition.GetFixedWindowLimiter(ClientIp(context), _ =>
             new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+        // Slows guessing which usernames or emails exist.
+        options.AddPolicy("member-add", context => RateLimitPartition.GetFixedWindowLimiter(ClientIp(context), _ =>
+            new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         options.AddPolicy("backup-grant", context => RateLimitPartition.GetFixedWindowLimiter(ClientIp(context), _ =>
             new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         options.AddConcurrencyLimiter("backup-transfer", settings => { settings.PermitLimit = 8; settings.QueueLimit = 0; });
@@ -311,13 +345,25 @@ try
         await db.Database.OpenConnectionAsync();
         await using var command = db.Database.GetDbConnection().CreateCommand();
         command.CommandTimeout = 10;
-        command.CommandText = """
+        command.CommandText = usePostgres
+            // A role that is a superuser, can create roles or databases, can create objects in the database, or owns (or belongs to
+            // the owner of) a table of the panel can change the schema: the serving identity must only read and write rows.
+            ? """
+              SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_roles r WHERE r.rolname = current_user
+                  AND (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls))
+                OR has_database_privilege(current_user, current_database(), 'CREATE')
+                OR has_schema_privilege(current_user, 'public', 'CREATE')
+                OR EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                  WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND pg_has_role(current_user, c.relowner, 'USAGE'))
+                THEN 1 ELSE 0 END
+              """
+            : """
             SELECT CASE WHEN IS_SRVROLEMEMBER('sysadmin') = 1 OR IS_MEMBER('db_owner') = 1
               OR IS_MEMBER('db_ddladmin') = 1 OR HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'CONTROL') = 1
               OR HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'ALTER') = 1 THEN 1 ELSE 0 END
             """;
         if (Convert.ToInt32(await command.ExecuteScalarAsync()) != 0)
-            throw new InvalidOperationException("The serving SQL identity must not hold database administration permissions.");
+            throw new InvalidOperationException("The serving database identity must not hold database administration permissions.");
     }
     startupPoint = DiagnosticPoints.Startup;
     app.UseMiddleware<RequestDiagnosticMiddleware>();

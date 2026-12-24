@@ -407,7 +407,7 @@ public class ServersController : ControllerBase
         [FromServices] NodeFileClient files, [FromServices] IServiceScopeFactory scopes, CancellationToken token)
     {
         if (!SecurityLimits.ValidGamePath(input.Path)) return BadRequest();
-        return await ChangeStoppedFilesAsync(id, files, scopes, ServerPermission.FileCreate,
+        return await ChangeFilesAsync(id, files, scopes, ServerPermission.FileCreate,
             (nodeId, request) => files.CreateDirectoryAsync(nodeId, id, input.Path, request), token);
     }
 
@@ -418,7 +418,7 @@ public class ServersController : ControllerBase
     {
         if (!SecurityLimits.ValidGamePath(input.Source) || !SecurityLimits.ValidGamePath(input.Destination) || input.Source == input.Destination ||
             input.Destination.StartsWith(input.Source + '/', StringComparison.Ordinal)) return BadRequest();
-        return await ChangeStoppedFilesAsync(id, files, scopes, ServerPermission.FileUpdate,
+        return await ChangeFilesAsync(id, files, scopes, ServerPermission.FileUpdate,
             (nodeId, request) => files.MoveAsync(nodeId, id, input.Source, input.Destination, request), token);
     }
 
@@ -430,7 +430,7 @@ public class ServersController : ControllerBase
         var directory = input.Directory ?? "";
         if ((directory.Length != 0 && !SecurityLimits.ValidGamePath(directory)) || input.Entries.Any(name => !IsFileEntryName(name)) ||
             input.Entries.Distinct(StringComparer.Ordinal).Count() != input.Entries.Length) return BadRequest();
-        return await ChangeStoppedFilesAsync(id, files, scopes, ServerPermission.FileUpdate,
+        return await ChangeFilesAsync(id, files, scopes, ServerPermission.FileUpdate,
             (nodeId, request) => files.ChangePermissionsAsync(nodeId, id, directory, input.Entries, input.Mode, request), token);
     }
 
@@ -440,7 +440,7 @@ public class ServersController : ControllerBase
         [FromServices] NodeFileClient files, [FromServices] IServiceScopeFactory scopes, CancellationToken token)
     {
         if (!SecurityLimits.ValidGamePath(input.Source) || !SecurityLimits.ValidGamePath(input.Destination) || input.Source == input.Destination) return BadRequest();
-        return await ChangeStoppedFilesAsync(id, files, scopes, ServerPermission.FileCreate,
+        return await ChangeFilesAsync(id, files, scopes, ServerPermission.FileCreate,
             (nodeId, request) => files.CopyAsync(nodeId, id, input.Source, input.Destination, request), token);
     }
 
@@ -454,7 +454,7 @@ public class ServersController : ControllerBase
             !input.Destination.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase) ||
             input.Entries.Any(name => !IsFileEntryName(name) || name == input.Destination) ||
             input.Entries.Distinct(StringComparer.Ordinal).Count() != input.Entries.Length) return BadRequest();
-        return await ChangeStoppedFilesAsync(id, files, scopes, ServerPermission.FileArchive,
+        return await ChangeFilesAsync(id, files, scopes, ServerPermission.FileArchive,
             (nodeId, request) => files.CompressAsync(nodeId, id, directory, input.Entries, input.Destination, request), token);
     }
 
@@ -467,7 +467,7 @@ public class ServersController : ControllerBase
             !(input.Source.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || input.Source.EndsWith(".tar", StringComparison.OrdinalIgnoreCase) ||
               input.Source.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase) || input.Source.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase)))
             return BadRequest();
-        return await ChangeStoppedFilesAsync(id, files, scopes, ServerPermission.FileCreate,
+        return await ChangeFilesAsync(id, files, scopes, ServerPermission.FileCreate,
             (nodeId, request) => files.ExtractAsync(nodeId, id, input.Source, input.Destination, request), token);
     }
 
@@ -479,14 +479,14 @@ public class ServersController : ControllerBase
         var directory = input.Directory ?? "";
         if ((directory.Length != 0 && !SecurityLimits.ValidGamePath(directory)) || input.Entries.Any(name => !IsFileEntryName(name)) ||
             input.Entries.Distinct(StringComparer.Ordinal).Count() != input.Entries.Length) return BadRequest();
-        return await ChangeStoppedFilesAsync(id, files, scopes, ServerPermission.FileDelete,
+        return await ChangeFilesAsync(id, files, scopes, ServerPermission.FileDelete,
             (nodeId, request) => files.DeleteEntriesAsync(nodeId, id, directory, input.Entries, request), token);
     }
 
     private static bool IsFileEntryName(string? name) => name is not null && SecurityLimits.ValidGamePath(name) && !name.Contains('/') &&
         System.Text.Encoding.UTF8.GetByteCount(name) <= 255;
 
-    private async Task<IActionResult> ChangeStoppedFilesAsync(Guid id, NodeFileClient files, IServiceScopeFactory scopes, ServerPermission permission,
+    private async Task<IActionResult> ChangeFilesAsync(Guid id, NodeFileClient files, IServiceScopeFactory scopes, ServerPermission permission,
         Func<Guid, CancellationToken, Task<HttpStatusCode>> operation, CancellationToken token)
     {
         var server = await _serverService.GetServerByIdAsync(id);
@@ -499,15 +499,22 @@ public class ServersController : ControllerBase
         server = await _serverService.GetServerByIdAsync(id);
         if (server is null) return NotFound();
         if (!await CanAccessServerAsync(server, permission)) return Forbid();
-        if (server.IsSuspended || server.Status != ServerStatus.Stopped || string.IsNullOrEmpty(server.ContainerId))
-            return Conflict(new { message = "Stop the server before changing file paths." });
+        // Files may change while the game runs (it reads them again on the next start). Suspension, installation
+        // and a staged migration still block writes.
+        if (!CanWriteFiles(server) || await IsMigrationPendingAsync(lockScope, id, token))
+            return Conflict(new { message = "The server's files cannot be changed right now." });
         if (!files.IsConfigured(server.NodeId)) return StatusCode(StatusCodes.Status503ServiceUnavailable);
-        if (!await _dockerService.IsContainerStoppedAsync(id, token))
-            return Conflict(new { message = "Stop the server before changing file paths." });
 
         Response.Headers.CacheControl = "no-store";
         return StatusCode((int)await operation(server.NodeId, token));
     }
+
+    private static bool CanWriteFiles(ServerDto server) => !server.IsSuspended &&
+        server.Status is not (ServerStatus.Installing or ServerStatus.Suspended) && !string.IsNullOrEmpty(server.ContainerId);
+
+    private static Task<bool> IsMigrationPendingAsync(AsyncServiceScope scope, Guid id, CancellationToken token) =>
+        scope.ServiceProvider.GetRequiredService<ServerPanel.API.Data.PanelDbContext>().Servers.AsNoTracking()
+            .AnyAsync(server => server.Id == id && server.MigrationPending, token);
 
     public sealed record DirectoryInput([Required, StringLength(1024)] string Path);
     public sealed record FileTransferInput([Required, StringLength(1024)] string Source, [Required, StringLength(1024)] string Destination);
@@ -518,6 +525,7 @@ public class ServersController : ControllerBase
         [Required, RegularExpression("\\A0?[0-7]{3}\\z")] string Mode);
 
     [HttpPut("{id:guid}/files/text")]
+    [RequestSizeLimit(4 * 1024 * 1024)]
     public async Task<IActionResult> EditTextFile(Guid id, [FromQuery] string path, [FromBody] TextEdit edit,
         [FromServices] NodeFileClient files, [FromServices] IServiceScopeFactory scopes, CancellationToken token)
     {
@@ -525,7 +533,7 @@ public class ServersController : ControllerBase
         if (server is null) return NotFound();
         if (!await CanAccessServerAsync(server, ServerPermission.FileCreate)) return Forbid();
         if (!SecurityLimits.ValidGamePath(path) || edit.Content is null || edit.Content.Contains('\0') ||
-            System.Text.Encoding.UTF8.GetByteCount(edit.Content) > 8192 ||
+            System.Text.Encoding.UTF8.GetByteCount(edit.Content) > 512 * 1024 ||
             edit.Sha256 is not { Length: 64 } || !edit.Sha256.All(char.IsAsciiHexDigit)) return BadRequest();
 
         await using var lockScope = scopes.CreateAsyncScope();
@@ -534,9 +542,9 @@ public class ServersController : ControllerBase
         server = await _serverService.GetServerByIdAsync(id);
         if (server is null) return NotFound();
         if (!await CanAccessServerAsync(server, ServerPermission.FileCreate)) return Forbid();
-        if (server.IsSuspended || server.Status != ServerStatus.Stopped || string.IsNullOrEmpty(server.ContainerId) ||
-            !await _dockerService.IsContainerStoppedAsync(id, token))
-            return Conflict(new { message = "Stop the server before editing files." });
+        if (!CanWriteFiles(server) || await IsMigrationPendingAsync(lockScope, id, token))
+            return Conflict(new { message = "The server's files cannot be changed right now." });
+        if (!files.IsConfigured(server.NodeId)) return StatusCode(StatusCodes.Status503ServiceUnavailable);
 
         Response.Headers.CacheControl = "no-store";
         return StatusCode((int)await files.EditTextAsync(server.NodeId, id, path, edit.Content, edit.Sha256, token));

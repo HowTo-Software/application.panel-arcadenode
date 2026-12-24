@@ -126,6 +126,26 @@ public sealed class ServerSchedulesController(PanelDbContext db, ServerAccess ac
         return Conflict();
     }
 
+    /// <summary>Makes an active schedule due now; the worker runs it and then returns to the cron expression.</summary>
+    [HttpPost("{scheduleId:guid}/run")]
+    public async Task<IActionResult> RunNow(Guid serverId, Guid scheduleId, CancellationToken token)
+    {
+        var (denied, permissions, _, _) = await CheckAccessAsync(serverId, ServerPermission.ScheduleUpdate, token);
+        if (denied is not null) return denied;
+        await using var lockScope = scopes.CreateAsyncScope();
+        var gate = lockScope.ServiceProvider.GetRequiredService<ServerOperationGate>();
+        await using var lease = await gate.AcquireScheduleClaimAsync(serverId, token);
+        var query = db.Schedules.Where(s => s.ServerId == serverId && s.Id == scheduleId);
+        var schedule = await query.AsNoTracking().Include(item => item.Tasks).SingleOrDefaultAsync(token);
+        if (schedule is null) return NotFound();
+        if (schedule.Tasks.Any(task => !ServerAccess.Allows(permissions, ServerAccess.TaskPermission(task.Action, task.Payload))))
+            return Forbid();
+        DateTime? now = DateTime.UtcNow;
+        var changed = await query.Where(s => s.IsActive && !s.IsProcessing && s.PendingBackupId == null)
+            .ExecuteUpdateAsync(update => update.SetProperty(s => s.NextRunAt, now), token);
+        return changed == 1 ? Accepted() : Conflict(new { message = "Only an active schedule that is not running can be run now." });
+    }
+
     private async Task<(IActionResult? Denied, ServerPermission Permissions, Guid? MemberId, Guid? Revision)> CheckAccessAsync(Guid id,
         ServerPermission required, CancellationToken token)
     {

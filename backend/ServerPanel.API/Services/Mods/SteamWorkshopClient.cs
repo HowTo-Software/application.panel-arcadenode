@@ -22,8 +22,9 @@ public sealed class WorkshopException(int status, string message) : Exception(me
 }
 
 /// <summary>
-/// Reads public Project Zomboid Workshop data. Item and collection lookups need no key; text search and browsing need
-/// a Steam Web API key (<c>Steam:WebApiKey</c>), so without one the panel still accepts a pasted item or collection link.
+/// Reads public Project Zomboid Workshop data. Item and collection lookups need no key. Text search and browsing use the
+/// Steam Web API when <c>Steam:WebApiKey</c> is set, and otherwise the item list of the public Workshop page, so the
+/// catalog works on a fresh installation.
 /// </summary>
 public sealed partial class SteamWorkshopClient(IHttpClientFactory clients, IMemoryCache cache, IConfiguration configuration)
 {
@@ -31,8 +32,8 @@ public sealed partial class SteamWorkshopClient(IHttpClientFactory clients, IMem
     private const int MaximumCollectionItems = 500;
     private const int DetailsBatch = 100;
     private const int MaximumPerPage = 50;
-
-    public bool SearchEnabled => !string.IsNullOrWhiteSpace(configuration["Steam:WebApiKey"]);
+    private const int PublicPageSize = 30;
+    private const int MaximumResponseBytes = 8 * 1024 * 1024;
 
     /// <summary>Extracts the Workshop item number from a number or a steamcommunity.com sharedfiles link.</summary>
     public static string? DirectWorkshopId(string? query)
@@ -63,8 +64,6 @@ public sealed partial class SteamWorkshopClient(IHttpClientFactory clients, IMem
             return new([item], 1, 1, perPage, true);
         }
         if (LooksLikeUrl(query)) throw new WorkshopException(400, "The Steam Workshop link is invalid.");
-        if (!SearchEnabled)
-            throw new WorkshopException(501, "Searching by name is not configured. Paste a Workshop link or item number instead.");
         return await SearchAsync(query, page, perPage, token);
     }
 
@@ -120,23 +119,48 @@ public sealed partial class SteamWorkshopClient(IHttpClientFactory clients, IMem
         return new(collectionId, collection.Name, children!.Length, items, unavailable);
     }
 
-    public async Task<WorkshopSearch> SearchAsync(string query, int page, int perPage, CancellationToken token)
+    /// <summary>Steam query types for the catalog tabs (IPublishedFileService/QueryFiles).</summary>
+    public static readonly IReadOnlyDictionary<string, string> BrowseModes = new Dictionary<string, string>
+    {
+        ["trending"] = "3", ["most_subscribed"] = "9", ["recent"] = "21",
+    };
+
+    /// <summary>Lists the Project Zomboid catalog, optionally restricted to items carrying all of <paramref name="tags"/>.</summary>
+    public Task<WorkshopSearch> BrowseAsync(string mode, int page, int perPage, IReadOnlyList<string> tags, CancellationToken token)
+    {
+        if (!BrowseModes.TryGetValue(mode, out var queryType)) throw new WorkshopException(400, "Unknown catalog view.");
+        return QueryAsync(queryType, "", Math.Max(1, page), Math.Clamp(perPage, 10, MaximumPerPage), tags, token);
+    }
+
+    public Task<WorkshopSearch> SearchAsync(string query, int page, int perPage, CancellationToken token) =>
+        QueryAsync(query.Length == 0 ? "3" : "12", query, page, perPage, [], token);
+
+    private async Task<WorkshopSearch> QueryAsync(string queryType, string query, int page, int perPage, IReadOnlyList<string> tags,
+        CancellationToken token)
     {
         var apiKey = configuration["Steam:WebApiKey"];
-        if (string.IsNullOrWhiteSpace(apiKey)) throw new WorkshopException(501, "Searching by name is not configured.");
-        var key = $"workshop:search:{query.ToLowerInvariant()}:{page}:{perPage}";
+        var filter = string.Join(',', tags.Select(tag => tag.Trim()).Where(tag => tag.Length is > 0 and <= 64 && !tag.Contains(','))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(8));
+        var key = $"workshop:search:{queryType}:{query.ToLowerInvariant()}:{filter}:{page}:{perPage}";
         return (await cache.GetOrCreateAsync(key, async entry =>
         {
             entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(2);
+            if (string.IsNullOrWhiteSpace(apiKey)) return await PublicSearchAsync(queryType, query, page, filter, token);
             var parameters = new Dictionary<string, string>
             {
-                ["key"] = apiKey, ["query_type"] = query.Length == 0 ? "3" : "12", ["page"] = page.ToString(CultureInfo.InvariantCulture),
+                ["key"] = apiKey, ["query_type"] = queryType, ["page"] = page.ToString(CultureInfo.InvariantCulture),
                 ["numperpage"] = perPage.ToString(CultureInfo.InvariantCulture),
                 ["creator_appid"] = ProjectZomboidAppId.ToString(CultureInfo.InvariantCulture),
                 ["appid"] = ProjectZomboidAppId.ToString(CultureInfo.InvariantCulture),
                 ["search_text"] = query, ["cache_max_age_seconds"] = "120", ["return_details"] = "true", ["return_metadata"] = "true",
                 ["return_kv_tags"] = "true", ["return_tags"] = "true", ["return_vote_data"] = "true",
             };
+            if (queryType == "3") parameters["days"] = "7";
+            if (filter.Length > 0)
+            {
+                parameters["requiredtags"] = filter;
+                parameters["match_all_tags"] = "true";
+            }
             using var document = await SendAsync(HttpMethod.Get, "/IPublishedFileService/QueryFiles/v1/", null, parameters, token);
             var items = Records(document.RootElement, "publishedfiledetails").Select(Transform)
                 .Where(item => item.WorkshopId.Length > 0 && item.AppId == ProjectZomboidAppId && item.FileType != 2).ToArray();
@@ -144,6 +168,62 @@ public sealed partial class SteamWorkshopClient(IHttpClientFactory clients, IMem
                 count.TryGetInt32(out var value) ? value : items.Length;
             return new WorkshopSearch(items, total, page, perPage, false);
         }))!;
+    }
+
+    /// <summary>The same listing without a key: item numbers from the public page, details from the keyless endpoint.</summary>
+    private async Task<WorkshopSearch> PublicSearchAsync(string queryType, string query, int page, string filter, CancellationToken token)
+    {
+        var sort = queryType switch { "9" => "totaluniquesubscribers", "21" => "lastupdated", "12" => "textsearch", _ => "trend" };
+        var uri = $"https://steamcommunity.com/workshop/browse/?appid={ProjectZomboidAppId}&section=readytouseitems&browsesort={sort}&p={page}";
+        if (sort == "trend") uri += "&days=7";
+        if (query.Length > 0) uri += "&searchtext=" + Uri.EscapeDataString(query);
+        foreach (var tag in filter.Split(',', StringSplitOptions.RemoveEmptyEntries)) uri += "&requiredtags%5B%5D=" + Uri.EscapeDataString(tag);
+
+        var (ids, total) = ParseBrowsePage(await ReadPageAsync(uri, token));
+        var found = (await DetailsAsync(ids, token)).Where(item => item.AppId == ProjectZomboidAppId && item.FileType != 2)
+            .ToDictionary(item => item.WorkshopId);
+        var items = ids.Where(found.ContainsKey).Select(id => found[id]).ToArray();
+        return new(items, total, page, PublicPageSize, false);
+    }
+
+    /// <summary>The item numbers, in Steam's order, and the total of a public Workshop browse page.</summary>
+    public static (string[] Ids, int Total) ParseBrowsePage(string html)
+    {
+        // The results travel as JSON inside a script string, so every quote carries one or more backslashes.
+        var total = BrowseTotal().Match(html);
+        if (!total.Success || !int.TryParse(total.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var count))
+            throw new WorkshopException(502, "The Steam Workshop page could not be read.");
+        var ids = BrowseItem().Matches(html).Select(match => match.Groups[1].Value).Distinct(StringComparer.Ordinal)
+            .Take(PublicPageSize).ToArray();
+        if (ids.Length == 0 && count > 0 && !html.Contains("results", StringComparison.Ordinal))
+            throw new WorkshopException(502, "The Steam Workshop page could not be read.");
+        return (ids, count);
+    }
+
+    private async Task<string> ReadPageAsync(string uri, CancellationToken token)
+    {
+        var client = clients.CreateClient("SteamWorkshop");
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Headers.UserAgent.ParseAdd("ArcadeNode");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        try
+        {
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, timeout.Token);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                throw new WorkshopException(429, "Steam is rate limiting requests. Try again shortly.");
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaximumResponseBytes)
+                throw new WorkshopException(502, "The Steam Workshop is temporarily unavailable.");
+            return await response.Content.ReadAsStringAsync(timeout.Token);
+        }
+        catch (HttpRequestException)
+        {
+            throw new WorkshopException(502, "The Steam Workshop is temporarily unavailable.");
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new WorkshopException(504, "The Steam Workshop took too long to answer.");
+        }
     }
 
     private async Task<JsonDocument> SendAsync(HttpMethod method, string route, List<KeyValuePair<string, string>>? form,
@@ -167,7 +247,7 @@ public sealed partial class SteamWorkshopClient(IHttpClientFactory clients, IMem
                     _ => new WorkshopException(502, "The Steam Workshop is temporarily unavailable.")
                 };
             }
-            if (response.Content.Headers.ContentLength > 8 * 1024 * 1024) throw new WorkshopException(502, "Steam returned an unexpectedly large response.");
+            if (response.Content.Headers.ContentLength > MaximumResponseBytes) throw new WorkshopException(502, "Steam returned an unexpectedly large response.");
             return await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token), cancellationToken: timeout.Token);
         }
         catch (Exception error) when (error is HttpRequestException or JsonException)
@@ -257,6 +337,12 @@ public sealed partial class SteamWorkshopClient(IHttpClientFactory clients, IMem
     }
 
     private static string Truncate(string value, int length) => value.Length <= length ? value : value[..length];
+
+    [GeneratedRegex(@"total_count\\*"":(\d{1,9})")]
+    private static partial Regex BrowseTotal();
+
+    [GeneratedRegex(@"publishedfileid\\*"":\\*""(\d{1,20})")]
+    private static partial Regex BrowseItem();
 
     [GeneratedRegex("^https?://", RegexOptions.IgnoreCase)]
     private static partial Regex UrlStart();

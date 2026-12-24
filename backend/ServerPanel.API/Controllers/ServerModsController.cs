@@ -18,7 +18,7 @@ namespace ServerPanel.API.Controllers;
 /// Mod management for Project Zomboid. A server's mod list lives in its server.ini (<c>Mods=</c> holds Mod IDs,
 /// <c>WorkshopItems=</c> holds Workshop item numbers, both separated by semicolons). Once that file exists the
 /// container no longer re-reads the environment, so the panel edits the two keys in the file itself, on the node.
-/// Only the owner or an administrator can change mods, and only while the server is stopped.
+/// Only the owner or an administrator can change mods; a running server picks the change up on its next start.
 /// </summary>
 [ApiKeyAccess(ApiResources.Servers, personal: true)]
 [ApiController]
@@ -58,11 +58,11 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
         {
             var found = await LocateConfigAsync(target!, serverId, token);
             if (found.Status == HttpStatusCode.NotFound)
-                return Ok(new { supported = true, game = game.Game, configFound = false, searchEnabled = steam.SearchEnabled, status = target!.Status.ToString() });
+                return Ok(new { supported = true, game = game.Game, configFound = false, status = target!.Status.ToString() });
             if (found.Status != HttpStatusCode.OK) return StatusCode((int)found.Status);
             return Ok(new
             {
-                supported = true, game = game.Game, configFound = true, searchEnabled = steam.SearchEnabled,
+                supported = true, game = game.Game, configFound = true, path = found.Path,
                 status = target!.Status.ToString(), canEdit = CanEdit(target),
                 workshopIds = Split(found.Values!["WorkshopItems"]), modIds = Split(found.Values["Mods"]), revision = found.Sha256,
             });
@@ -99,6 +99,22 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
         {
             var result = await steam.LookupAsync(q, page, 30, token);
             return Ok(new { items = result.Items, total = result.Total, page = result.Page, perPage = result.PerPage, direct = result.Direct });
+        }
+        catch (WorkshopException error) { return StatusCode(error.Status, new { message = error.Message }); }
+    }
+
+    /// <summary>The Workshop catalog (trending, most subscribed, recently updated).</summary>
+    [HttpGet("workshop/browse")]
+    public async Task<IActionResult> Browse(Guid serverId, [FromQuery, Required, StringLength(32)] string mode, [FromQuery] int page,
+        [FromQuery, MaxLength(8)] string[]? tags, CancellationToken token)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var (_, denied) = await AuthorizeAsync(serverId, token);
+        if (denied is not null) return denied;
+        try
+        {
+            var result = await steam.BrowseAsync(mode, page, 30, tags ?? [], token);
+            return Ok(new { items = result.Items, total = result.Total, page = result.Page, perPage = result.PerPage });
         }
         catch (WorkshopException error) { return StatusCode(error.Status, new { message = error.Message }); }
     }
@@ -152,7 +168,7 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
         var (target, denied) = await AuthorizeAsync(serverId, token);
         if (denied is not null) return denied;
         if (DetectGame(target!).Game != "project_zomboid") return Conflict(new { message = "Mods are only managed here for Project Zomboid." });
-        if (!CanEdit(target!)) return Conflict(new { message = "Stop the server before changing its mods." });
+        if (!CanEdit(target!)) return Conflict(new { message = "The server's mods cannot be changed right now." });
 
         await using var lockScope = scopes.CreateAsyncScope();
         var gate = lockScope.ServiceProvider.GetRequiredService<ServerOperationGate>();
@@ -163,7 +179,7 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
             target = await db.Servers.AsNoTracking().Where(row => row.Id == serverId).Select(row => new Target(row.NodeId, row.OwnerId, row.Status,
                 row.IsSuspended, row.MigrationPending, row.DockerImage, row.EnvironmentVariables, row.Egg != null ? row.Egg.Name : null)).SingleOrDefaultAsync(token);
             if (target is null) return NotFound();
-            if (!CanEdit(target)) return Conflict(new { message = "Stop the server before changing its mods." });
+            if (!CanEdit(target)) return Conflict(new { message = "The server's mods cannot be changed right now." });
 
             var found = await LocateConfigAsync(target, serverId, token);
             if (found.Status != HttpStatusCode.OK) return StatusCode((int)(found.Status == HttpStatusCode.NotFound ? HttpStatusCode.Conflict : found.Status),
@@ -203,7 +219,7 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
     }
 
     private static bool CanEdit(Target target) =>
-        target.Status is ServerStatus.Stopped or ServerStatus.Error && !target.IsSuspended && !target.MigrationPending;
+        target.Status is not (ServerStatus.Installing or ServerStatus.Suspended) && !target.IsSuspended && !target.MigrationPending;
 
     private static string[] Split(string? value) =>
         (value ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToArray();
@@ -220,8 +236,8 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
     private sealed record Located(HttpStatusCode Status, string? Path, Dictionary<string, string?>? Values, string? Sha256);
 
     /// <summary>
-    /// Fresh servers keep the file at data/Server/&lt;name&gt;.ini; volumes restored from Pterodactyl keep it at
-    /// .cache/Server/&lt;name&gt;.ini. The first location that exists wins.
+    /// The game writes to Zomboid/Server/&lt;name&gt;.ini. Older volumes keep it under data/Server (linked from Zomboid,
+    /// which the node refuses to follow) and volumes restored from Pterodactyl under .cache/Server. First one wins.
     /// </summary>
     private async Task<Located> LocateConfigAsync(Target target, Guid serverId, CancellationToken token)
     {
@@ -229,12 +245,14 @@ public sealed class ServerModsController(PanelDbContext db, NodeFileClient nodes
         var name = environment.GetValueOrDefault("SERVER_NAME") ?? "";
         var safe = new string(name.Replace(' ', '_').Where(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-').ToArray());
         var names = new List<string>();
-        foreach (var candidate in new[] { safe.Length > 0 ? safe : "servertest", name })
+        // The name the entrypoint actually used comes first.
+        var used = environment.GetValueOrDefault("SERVER_NAME_SAFE") ?? "";
+        foreach (var candidate in new[] { used, safe.Length > 0 ? safe : "servertest", name })
             if (candidate.Length is > 0 and <= 128 && !candidate.Contains('/') && !candidate.Contains('\\') && !candidate.Contains("..") &&
                 !candidate.Any(char.IsControl) && !names.Contains(candidate)) names.Add(candidate);
 
         var last = HttpStatusCode.NotFound;
-        foreach (var root in new[] { "data/Server", ".cache/Server" })
+        foreach (var root in new[] { "Zomboid/Server", "data/Server", ".cache/Server" })
             foreach (var candidate in names)
             {
                 var path = $"{root}/{candidate}.ini";

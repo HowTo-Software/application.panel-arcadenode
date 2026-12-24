@@ -9,7 +9,19 @@ public static class SecurityLimits
     public const int MaxPageSize = 200;
     public const int MaxLogLines = 1000;
     public const int MaxLogBytes = 262144;
-    public const int MaxAllocations = 100;
+    public const int MaxAllocations = 1000;
+    public const int MaxPublicAddressLength = 253;
+
+    /// <summary>A bare IP or domain name: no scheme, path, port, credentials or spaces. Empty/null means "not set".</summary>
+    public static bool ValidPublicAddress(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return true;
+        if (value.Length > MaxPublicAddressLength || value != value.Trim() || value.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
+            return false;
+        if (System.Net.IPAddress.TryParse(value, out _)) return true;
+        return !value.Contains(':') && !value.Contains('/') && !value.Contains('@') && !value.Contains('?') && !value.Contains('#') &&
+            !value.Contains('\\') && Uri.CheckHostName(value) == UriHostNameType.Dns;
+    }
     public const int MaxSecondaryPorts = 16;
     public const int MaxGamePathLength = 1024;
 

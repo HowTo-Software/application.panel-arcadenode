@@ -51,11 +51,35 @@ public sealed class ZomboidInstalledMods(NodeFileClient nodes)
         if (status != HttpStatusCode.OK || listing is null) return result;
         foreach (var folder in Directories(listing).Where(SafeName).Take(50))
         {
-            var (read, bytes) = await nodes.DownloadAsync(nodeId, serverId, $"{itemPath}/mods/{folder}/mod.info", token);
-            if (read != HttpStatusCode.OK || bytes is null || bytes.Length > MaximumInfoBytes) continue;
-            if (ZomboidModIds.ParseModInfoDetails(bytes) is { } info) result.Add(new(workshopId, info.Id, info.Name, info.Require));
+            var modPath = $"{itemPath}/mods/{folder}";
+            var (listed, content) = await nodes.ListAsync(nodeId, serverId, modPath, null, null, token);
+            if (listed != HttpStatusCode.OK || content is null) continue;
+            foreach (var path in InfoPaths(Directories(content)))
+            {
+                var (read, bytes) = await nodes.DownloadAsync(nodeId, serverId, $"{modPath}/{path}", token);
+                if (read != HttpStatusCode.OK || bytes is null || bytes.Length > MaximumInfoBytes) continue;
+                if (ZomboidModIds.ParseModInfoDetails(bytes) is not { } info) continue;
+                result.Add(new(workshopId, info.Id, info.Name, info.Require));
+                break;
+            }
         }
         return result;
+    }
+
+    /// <summary>
+    /// Where a mod folder may keep its mod.info, best first. Build 42 reads the newest "42" or "42.x" folder, and many
+    /// mods made only for it have no mod.info at the root; the root and "common" are the fallbacks.
+    /// </summary>
+    public static IReadOnlyList<string> InfoPaths(IEnumerable<string> subfolders)
+    {
+        var folders = subfolders.ToList();
+        var versioned = folders
+            .Select(name => (name, version: Version.TryParse(name.Contains('.') ? name : name + ".0", out var parsed) ? parsed : null))
+            .Where(entry => entry.version is { Major: 42 })
+            .OrderByDescending(entry => entry.version)
+            .Take(3)
+            .Select(entry => $"{entry.name}/mod.info");
+        return [.. versioned, "mod.info", .. folders.Where(name => name == "common").Select(name => $"{name}/mod.info")];
     }
 
     private static bool SafeName(string name) => name.Length is > 0 and <= 128 && !name.Contains('/') && !name.Contains('\\') && !name.Contains("..") && !name.Any(char.IsControl);
