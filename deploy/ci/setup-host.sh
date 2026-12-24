@@ -23,7 +23,8 @@ ADDRESS='^[0-9]{1,3}(\.[0-9]{1,3}){3}$'
 [[ $ROLE == node || $ROLE == panel ]] || die "Say which role this host has: node or panel."
 [[ -f "$KEY" && "$FROM" =~ $ADDRESS ]] || die "--key and --from are required."
 [[ -z "$PROXY" || "$PROXY" =~ $ADDRESS ]] || die "--proxy must be an IPv4 address."
-PUBLIC=$(cat "$KEY")
+# Windows ends the line with a carriage return.
+PUBLIC=$(tr -d '\r' < "$KEY")
 [[ "$PUBLIC" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ [A-Za-z0-9@._-]+)?$ ]] || die "$KEY is not an ed25519 public key."
 for tool in docker jq flock curl openssl sha256sum; do command -v "$tool" >/dev/null || die "$tool is missing."; done
 docker compose version >/dev/null || die "Docker Compose is missing."
