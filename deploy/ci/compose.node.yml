@@ -1,0 +1,26 @@
+# Services of one ArcadeNode node, run by arcadenode-deploy in the node's own Docker daemon.
+name: arcadenode-node
+services:
+  files:
+    container_name: arcadenode-files
+    image: ghcr.io/howto-software/arcadenode-files-node@${ARCADENODE_FILES_NODE:?}
+    user: '10001:10001'
+    ports:
+      - '${FILES_BIND_IP:?Set FILES_BIND_IP to the private address of this node}:${FILES_PORT:-8443}:8443'
+    volumes:
+      - ${FILES_CONFIG:-/etc/arcadenode/files.json}:/app/appsettings.Production.json:ro
+      - ${FILES_TLS_DIR:-/etc/arcadenode/files-tls}:/run/secrets:ro
+      - /srv/arcadenode-quota/volumes:/game-data/managed
+      - ${FILES_BACKUP_DIR:-/var/lib/arcadenode/backups}:/backups
+      - ${FILES_RESTORE_DIR:-/var/lib/arcadenode/restores}:/restores
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
+    stop_grace_period: 2m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}

@@ -1,0 +1,113 @@
+name: Deploy
+
+# main -> checks -> images on GHCR -> approval -> nodes, one at a time -> panel.
+# Nodes go first because a new panel may call routes that an older node does not have. A failed node rolls itself back and
+# stops the release, so the panel never moves ahead of its nodes. Setup: docs/RUNNER_DEPLOYMENT.md
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rollback:
+        description: Return every node and the panel to the release before the current one
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    if: ${{ !inputs.rollback }}
+    uses: ./.github/workflows/security-regressions.yml
+
+  build:
+    needs: checks
+    runs-on: [self-hosted, linux, x64, build-node]
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      images: ${{ steps.images.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+      - name: Build and publish the panel, node and game images
+        id: images
+        run: |
+          images="$(bash deploy/ci/build-images.sh "$GITHUB_SHA")"
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io
+
+  approve:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.rollback)) }}
+    runs-on: [self-hosted, linux, x64, build-node]
+    # Required reviewers on this environment approve the whole release once.
+    environment: production
+    steps:
+      - run: echo "Approved."
+
+  nodes:
+    needs: [build, approve]
+    if: ${{ !cancelled() && needs.approve.result == 'success' }}
+    strategy:
+      fail-fast: true
+      max-parallel: 1
+      matrix:
+        host: ${{ fromJSON(vars.ARCADENODE_NODES) }}
+    runs-on: [self-hosted, linux, x64, build-node]
+    timeout-minutes: 60
+    environment: arcadenode-hosts
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Upgrade the node
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGES: ${{ needs.build.outputs.images }}
+          ROLLBACK: ${{ inputs.rollback }}
+          HOST: ${{ matrix.host }}
+        run: bash deploy/ci/send-release.sh node "$HOST"
+
+  panel:
+    needs: [build, nodes]
+    if: ${{ !cancelled() && needs.nodes.result == 'success' }}
+    runs-on: [self-hosted, linux, x64, build-node]
+    timeout-minutes: 30
+    environment: arcadenode-hosts
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Upgrade the panel
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGES: ${{ needs.build.outputs.images }}
+          ROLLBACK: ${{ inputs.rollback }}
+          HOST: ${{ vars.ARCADENODE_PANEL }}
+        run: bash deploy/ci/send-release.sh panel "$HOST"

@@ -10,3 +10,8 @@ nginx.conf text eol=lf
 *.ps1 text eol=crlf
 *.cmd text eol=crlf
 *.bat text eol=crlf
+
+# Deploys compare these byte for byte between the release and the host.
+deploy/ci/* text eol=lf
+docker-compose.yml text eol=lf
+.env.example text eol=lf

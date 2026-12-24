@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Replaces the XFS quota driver with the one from a release image. Root only: arcadenode-deploy runs it through sudo.
+# Running game containers are not affected. Docker only calls the driver to create, mount or inspect volumes.
+set -Eeuo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export DOCKER_HOST=unix:///run/arcadenode-docker/docker.sock
+die() { echo "::error::$*" >&2; exit 1; }
+
+[[ $EUID -eq 0 && $# -eq 1 && "$1" =~ ^sha256:[0-9a-f]{64}$ ]] || die "Request refused."
+LIVE=/opt/arcadenode-quota
+[[ "$(cat "$LIVE/.image" 2>/dev/null || true)" != "$1" ]] || exit 0
+
+healthy() {
+  local answer
+  for _ in $(seq 1 20); do
+    answer=$(curl -s --max-time 5 --unix-socket /run/arcadenode-quota/driver.sock -X POST http://driver/VolumeDriver.List || true)
+    if systemctl is-active --quiet arcadenode-quota.service && jq -e '.Err == ""' <<< "$answer" >/dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
+
+rm -rf "$LIVE.next"
+container=$(docker create "ghcr.io/howto-software/arcadenode-quota@$1" /none)
+trap 'docker rm "$container" >/dev/null 2>&1 || true; rm -rf "$LIVE.next"' EXIT
+docker cp --quiet "$container:/app" "$LIVE.next"
+chown -R root:root "$LIVE.next"
+chmod -R u+rwX,go+rX,go-w "$LIVE.next"
+[[ -f "$LIVE.next/ArcadeNode.Quota" ]] || die "The image has no quota driver."
+chmod 0755 "$LIVE.next/ArcadeNode.Quota"
+printf '%s\n' "$1" > "$LIVE.next/.image"
+
+rm -rf "$LIVE.previous"
+[[ ! -d "$LIVE" ]] || mv "$LIVE" "$LIVE.previous"
+mv "$LIVE.next" "$LIVE"
+systemctl restart arcadenode-quota.service || true
+healthy && exit 0
+
+[[ -d "$LIVE.previous" ]] || die "The quota driver did not start and there is no earlier one."
+rm -rf "$LIVE"
+mv "$LIVE.previous" "$LIVE"
+systemctl restart arcadenode-quota.service || true
+healthy || die "The quota driver did not start, and neither did the earlier one. New servers cannot be created on this node."
+die "The new quota driver did not start. The earlier one is running again."
