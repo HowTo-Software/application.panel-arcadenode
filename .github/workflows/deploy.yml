@@ -32,8 +32,8 @@ jobs:
         run: |
           where="Add it under Settings > Secrets and variables > Actions > Variables > Repository variables. Environment variables and secrets are not visible here."
           failed=0
-          jq -e 'type == "array" and length > 0 and all(.[]; type == "string")' <<< "$NODES" >/dev/null 2>&1 || { echo "::error::ARCADENODE_NODES must be a list such as [\"192.0.2.11\"]. $where"; failed=1; }
-          [[ -n "$PANEL" ]] || { echo "::error::ARCADENODE_PANEL is missing. $where"; failed=1; }
+          jq -e -s 'length == 1 and (.[0] | type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9.-]+$")))' <<< "$NODES" >/dev/null 2>&1 || { echo "::error::ARCADENODE_NODES must be a list of valid hosts such as [\"192.0.2.11\"]. $where"; failed=1; }
+          [[ "$PANEL" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::ARCADENODE_PANEL must be a valid host. $where"; failed=1; }
           [[ -n "$KNOWN_HOSTS" ]] || { echo "::error::DEPLOY_KNOWN_HOSTS is missing. $where"; failed=1; }
           exit $failed
 
