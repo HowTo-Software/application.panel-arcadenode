@@ -20,7 +20,14 @@ The key works only from the build machine, and only runs `arcadenode-deploy node
 
 ## Set up once
 
-1. **Nodes.** Each needs `arcadenode-docker`, `arcadenode-quota` and `/srv/arcadenode-quota` working ([quota driver](../deploy/quota/README.md)), plus `/etc/arcadenode/files.json` and `/etc/arcadenode/files-tls` ([file service](ARQUIVOS_NODES_PT-BR.md)). In `files.json` use the paths inside the container: `/game-data/managed`, `/backups` and `/restores`.
+1. **Nodes.** On the panel host, create the certificates, then copy each file to its node and prepare the node:
+
+   ```bash
+   sudo deploy/ci/node-certs.sh <node address> ...
+   sudo deploy/ci/prepare-node.sh --address <node> --panel <panel host> --bundle node-<node>.tar.gz
+   ```
+
+   Each node gets its own Docker daemon, storage with disk quotas, and firewall rules. Only the panel host can reach the Docker and file service ports. Games can reach the internet, but not the node itself or the private network. The host's main Docker is not changed.
 2. **Key.** On your PC: `ssh-keygen -t ed25519 -N "" -C arcadenode-deploy -f deploy-key`
 3. **Hosts.** From a checkout on each host, then fill in `/etc/arcadenode/deploy.env`:
 

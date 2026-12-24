@@ -32,7 +32,7 @@ GROUP=docker
 if [[ $ROLE == node ]]; then
   # The node's own daemon. The deploy account gets no access to the host's main Docker.
   GROUP=arcadenode-docker
-  for unit in arcadenode-docker arcadenode-quota; do systemctl is-active --quiet "$unit" || die "$unit is not running. Prepare the node first."; done
+  systemctl is-active --quiet arcadenode-docker && [[ -e /etc/systemd/system/arcadenode-quota.service ]] || die "Run prepare-node.sh first."
   mountpoint -q /srv/arcadenode-quota || die "/srv/arcadenode-quota is not mounted."
   if owner=$(docker -H unix:///run/arcadenode-docker/docker.sock container inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' arcadenode-files 2>/dev/null) &&
     [[ "$owner" != arcadenode-node ]]; then
