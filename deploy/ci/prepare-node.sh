@@ -155,7 +155,8 @@ Requires=arcadenode-network.service
 [Service]
 RuntimeDirectory=arcadenode-docker
 RuntimeDirectoryMode=0755
-ExecStart=/usr/bin/dockerd --config-file /etc/arcadenode-docker/daemon.json
+# Both daemons use the host's containerd. Without its own namespaces this one would share the main Docker's images.
+ExecStart=/usr/bin/dockerd --config-file /etc/arcadenode-docker/daemon.json --containerd-namespace arcadenode --containerd-plugins-namespace arcadenode-plugins
 Restart=on-failure
 LimitNOFILE=1048576
 LimitNPROC=infinity
