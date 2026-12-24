@@ -37,6 +37,13 @@ The key works only from the build machine, and only runs `arcadenode-deploy node
    ```
 
    On the panel host, `deploy.env` holds the values of `.env.example`. Leave `Docker.Images` out of `nodes.json`.
+
+   Then create the panel's settings and secrets, and its database on a SQL Server that runs in Docker:
+
+   ```bash
+   sudo deploy/ci/panel-config.sh --host panel.example.com --address <panel host> --database <database host> --nodes "<node> <node>"
+   bash configure-sql-server.sh sql-server.tar.gz <container>   # on the database host; restarts SQL Server once
+   ```
 4. **GitHub**, under the repository's Settings:
 
    | Where | Name | Value |

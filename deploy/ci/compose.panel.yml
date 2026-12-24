@@ -36,3 +36,5 @@ services:
     volumes: !override
       - data_protection_keys:/var/lib/arcadenode/keys
       - ${NODE_CONFIG_FILE:?}:/etc/arcadenode/nodes.json:ro
+      # Holds the certificate that the connection string trusts.
+      - ${NODE_CERTS_DIR:?}:/run/node-certs:ro
