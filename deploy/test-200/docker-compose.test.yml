@@ -29,6 +29,7 @@ services:
       postgres: {condition: service_healthy}
     volumes:
       - ${NODE_CERTS_DIR}/ca.pem:/run/node-certs/ca.pem:ro   # CA for the PostgreSQL connection (VerifyFull)
+      - /opt/arcadenode/run/cartridges:/app/cartridges:ro      # cartridges editable without root
 
   migrate:
     depends_on:
