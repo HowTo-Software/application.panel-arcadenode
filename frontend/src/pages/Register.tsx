@@ -5,6 +5,7 @@ import toast from 'react-hot-toast'
 import { authService } from '@/services/api'
 import { useAuthStore } from '@/stores/authStore'
 import { getErrorMessage } from '@/lib/errorHandler'
+import { passwordHint, passwordProblem } from '@/lib/passwordPolicy'
 import { usePageTitle } from '@/lib/usePageTitle'
 import { ArcadeNodeIcon } from '@/components/ArcadeNodeIcon'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
@@ -43,7 +44,7 @@ export default function Register() {
         data.username,
         data.email,
         data.password,
-        data.inviteCode,
+        data.inviteCode.trim().toUpperCase(),
         data.firstName,
         data.lastName
       )
@@ -81,8 +82,8 @@ export default function Register() {
                   required: t('An invite code is required to register'),
                 })}
                 className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 uppercase tracking-widest font-mono"
-                placeholder={t('ABCD1234')}
-                maxLength={8}
+                placeholder={t('ABCD2345EFGH6789')}
+                maxLength={32}
               />
               {errors.inviteCode && (
                 <p className="mt-1 text-sm text-red-400">{errors.inviteCode.message}</p>
@@ -152,14 +153,14 @@ export default function Register() {
                 type="password"
                 {...register('password', {
                   required: t('Password is required'),
-                  minLength: { value: 8, message: t('Minimum 8 characters') },
+                  validate: (value) => { const problem = passwordProblem(value); return problem === null || t(problem) },
                 })}
                 className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500"
                 placeholder="••••••••"
               />
-              {errors.password && (
-                <p className="mt-1 text-sm text-red-400">{errors.password.message}</p>
-              )}
+              {errors.password
+                ? <p className="mt-1 text-sm text-red-400">{errors.password.message}</p>
+                : <p className="mt-1 text-xs text-gray-500">{t(passwordHint)}</p>}
             </div>
 
             <div>

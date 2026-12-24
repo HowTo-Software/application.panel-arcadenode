@@ -9,6 +9,14 @@ describe('getErrorMessage', () => {
     expect(getErrorMessage(failure({ message: 'Stop the server before changing its mods.' }))).toContain('Stop the server')
   })
 
+  it('lists the reasons of a validation failure instead of its generic title', () => {
+    const message = getErrorMessage(failure({
+      title: 'One or more validation errors occurred.',
+      errors: { Email: ['Email is wrong.'], Password: ['Password is weak.'] },
+    }))
+    expect(message).toBe('Email is wrong. Password is weak.')
+  })
+
   it('falls back for values that are not errors', () => {
     expect(getErrorMessage(42, 'fallback')).toBe('fallback')
     expect(getErrorMessage('plain text')).toBe('plain text')

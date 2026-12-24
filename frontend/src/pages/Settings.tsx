@@ -8,6 +8,7 @@ import toast from 'react-hot-toast'
 import { authService } from '@/services/api'
 import { useAuthStore } from '@/stores/authStore'
 import { getErrorMessage } from '@/lib/errorHandler'
+import { passwordHint, passwordProblem } from '@/lib/passwordPolicy'
 import { usePageTitle } from '@/lib/usePageTitle'
 
 import { useI18n } from '@/i18n'
@@ -177,10 +178,13 @@ export default function Settings() {
               aria-label={t('Nova senha')}
               {...passwordForm.register('newPassword', {
                 required: true,
-                minLength: 8,
+                validate: (value) => { const problem = passwordProblem(value); return problem === null || t(problem) },
               })}
               className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
+            {passwordForm.formState.errors.newPassword?.message
+              ? <p className="mt-1 text-sm text-red-400">{passwordForm.formState.errors.newPassword.message}</p>
+              : <p className="mt-1 text-xs text-gray-500">{t(passwordHint)}</p>}
           </div>
 
           <div>
