@@ -1,0 +1,38 @@
+# Added to docker-compose.yml on the panel host: release images instead of local builds, with the cartridges inside the image.
+name: arcadenode-panel
+x-api: &api
+  build: !reset null
+  image: ghcr.io/howto-software/arcadenode-api@${ARCADENODE_API:?}
+services:
+  backend:
+    <<: *api
+    environment:
+      # The game images of this release. Leave Docker:Images out of nodes.json, because that file would win over these.
+      Docker__Images__0__Image: ghcr.io/howto-software/arcadenode-minecraft@${ARCADENODE_MINECRAFT:?}
+      Docker__Images__0__Alias: arcadenode/minecraft:secure
+      Docker__Images__0__DataPath: /home/minecraft
+      Docker__Images__1__Image: ghcr.io/howto-software/arcadenode-minecraft-bedrock@${ARCADENODE_MINECRAFT_BEDROCK:?}
+      Docker__Images__1__Alias: arcadenode/minecraft-bedrock:secure
+      Docker__Images__1__DataPath: /home/bedrock
+      Docker__Images__2__Image: ghcr.io/howto-software/arcadenode-project-zomboid@${ARCADENODE_PROJECT_ZOMBOID:?}
+      Docker__Images__2__Alias: arcadenode/project-zomboid:secure
+      Docker__Images__2__DataPath: /home/pzserver
+      Docker__Images__3__Image: ghcr.io/howto-software/arcadenode-arma-reforger@${ARCADENODE_ARMA_REFORGER:?}
+      Docker__Images__3__Alias: arcadenode/arma-reforger:secure
+      Docker__Images__3__DataPath: /home/reforger
+    volumes: !override
+      - data_protection_keys:/var/lib/arcadenode/keys
+      - umbrella_stubs:/var/lib/arcadenode/umbrella
+      - ${NODE_CONFIG_FILE:?}:/etc/arcadenode/nodes.json:ro
+      - ${NODE_CERTS_DIR:?}:/run/node-certs:ro
+      - ${DIRECTORY_CERTS_DIR:-/etc/arcadenode/directory}:/run/directory-certs:ro
+  frontend:
+    build: !reset null
+    image: ghcr.io/howto-software/arcadenode-ui@${ARCADENODE_UI:?}
+    volumes:
+      - ./real-ip.conf:/etc/nginx/conf.d/00-real-ip.conf:ro
+  migrate:
+    <<: *api
+    volumes: !override
+      - data_protection_keys:/var/lib/arcadenode/keys
+      - ${NODE_CONFIG_FILE:?}:/etc/arcadenode/nodes.json:ro

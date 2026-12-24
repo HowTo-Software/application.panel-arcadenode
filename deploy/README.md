@@ -1,5 +1,7 @@
 # Implantação endurecida
 
+Para publicar pelo GitHub Actions, com atualização dos nodes e do painel, siga [Releases from GitHub](../docs/RUNNER_DEPLOYMENT.md).
+
 Este repositório prepara a aplicação e a configuração. Nenhum banco, daemon ou servidor real foi alterado durante as correções. Leia também [o relatório de correções](../docs/SECURITY_HARDENING_PT-BR.md).
 
 ## Banco e migração

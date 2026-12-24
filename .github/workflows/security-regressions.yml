@@ -1,8 +1,10 @@
 name: Security regressions
 on:
   push:
-    branches: [main, 'ci/official-games/bedrock/**', 'ci/official-games/java/**', 'ci/official-games/zomboid/**']
+    branches: ['ci/official-games/bedrock/**', 'ci/official-games/java/**', 'ci/official-games/zomboid/**']
   pull_request:
+  # deploy.yml runs these checks for every push to main.
+  workflow_call:
   workflow_dispatch:
     inputs:
       official_bedrock:
@@ -84,7 +86,9 @@ jobs:
           docker compose -f game-servers/docker-compose.yml --profile image-build config --quiet
       - name: Validate shell syntax
         shell: bash
-        run: find scripts game-servers -name '*.sh' -print0 | xargs -0 -r -n1 bash -n
+        run: find scripts game-servers deploy/ci \( -name '*.sh' -o -name 'arcadenode-*' \) -print0 | xargs -0 -r -n1 bash -n
+      - name: Release, failure and rollback of a node and the panel
+        run: bash scripts/security-probes/deploy-smoke.sh
       - name: Build production images and check Nginx as its runtime UID
         shell: bash
         run: |

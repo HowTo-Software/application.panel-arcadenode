@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# The only thing the GitHub deploy key may run on an ArcadeNode host. setup-host.sh installs it as root and ties the key to
+# "arcadenode-deploy node" or "arcadenode-deploy panel".
+#
+# Requests, sent as the SSH command, with a short-lived registry token on stdin:
+#   deploy <commit> <bundle> <name>=sha256:<digest> ...
+#   rollback
+# <bundle> is the SHA-256 of the files listed in BUNDLE. CI cannot change them here, so a difference stops the deploy until
+# a person installs the new ones with setup-host.sh.
+set -Eeuo pipefail
+export PATH="${ARCADENODE_TEST_PATH:-}/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+FILES="${ARCADENODE_DEPLOY_FILES:-/opt/arcadenode-deploy}"
+STATE="${ARCADENODE_DEPLOY_STATE:-/var/lib/arcadenode-deploy}"
+CONFIG="${ARCADENODE_DEPLOY_CONFIG:-/etc/arcadenode/deploy.env}"
+REGISTRY=ghcr.io/howto-software
+TRIES="${ARCADENODE_DEPLOY_TRIES:-40}"
+
+log() { printf '%s  %s\n' "$(date -u +%H:%M:%SZ)" "$*"; }
+die() { printf '::error::%s: %s\n' "$(hostname)" "$*" >&2; exit 1; }
+config() { sed -n "s/^$1=//p" "$CONFIG" | tail -n 1; }
+
+ROLE="${1:-}"
+case "$ROLE" in
+  node)
+    export DOCKER_HOST="${ARCADENODE_DOCKER_HOST:-unix:///run/arcadenode-docker/docker.sock}"
+    IMAGES=(files-node quota minecraft minecraft-bedrock project-zomboid arma-reforger)
+    BUNDLE=("$FILES/arcadenode-deploy" "$FILES/arcadenode-quota-update" "$FILES/compose.node.yml") ;;
+  panel)
+    IMAGES=(api ui minecraft minecraft-bedrock project-zomboid arma-reforger)
+    BUNDLE=("$FILES/arcadenode-deploy" "$FILES/docker-compose.yml" "$FILES/compose.panel.yml") ;;
+  *) die "Unknown role." ;;
+esac
+
+[[ "${SSH_ORIGINAL_COMMAND:-}" != *$'\n'* ]] || die "Request refused."
+read -ra REQUEST <<< "${SSH_ORIGINAL_COMMAND:-}"
+VERB="${REQUEST[0]:-}"
+SHOWN="${REQUEST[1]:-}" CLIENT="${SSH_CLIENT:-local}"
+logger -t arcadenode-deploy -- "$ROLE: ${VERB//[^a-z]/} ${SHOWN//[^0-9a-f]/} from ${CLIENT%% *}" 2>/dev/null || true
+[[ -r "$CONFIG" ]] || die "$CONFIG is missing. Run setup-host.sh."
+
+exec 9> "$STATE/lock"
+flock -w 900 9 || die "Another deploy is still running."
+WORK=$(mktemp -d)
+trap 'rm -rf -- "$WORK"' EXIT
+export DOCKER_CONFIG="$WORK/docker"
+
+variable() { local name="${1^^}"; printf 'ARCADENODE_%s' "${name//-/_}"; }
+# Prints nothing when the release file does not exist yet.
+digest() { sed -n "s/^$(variable "$2")=//p" "$1" 2>/dev/null || true; }
+
+compose() {
+  local release=$1; shift
+  local files=(-f "$FILES/compose.node.yml")
+  [[ $ROLE == node ]] || files=(-f "$FILES/docker-compose.yml" -f "$FILES/compose.panel.yml")
+  docker compose --project-directory "$FILES" --env-file "$CONFIG" --env-file "$release" "${files[@]}" "$@" </dev/null
+}
+
+healthy() {
+  local address port code good=0
+  for _ in $(seq 1 "$TRIES"); do
+    if [[ $ROLE == node ]]; then
+      address=$(config FILES_BIND_IP) port=$(config FILES_PORT)
+      # The service refuses callers without the panel's certificate, so a presented server certificate is the proof of life.
+      if [[ "$(docker container inspect --format '{{.State.Running}} {{.RestartCount}}' arcadenode-files 2>/dev/null)" == "true 0" ]] &&
+        openssl s_client -connect "$address:${port:-8443}" </dev/null 2>/dev/null | grep -q 'BEGIN CERTIFICATE'; then
+        good=$((good + 1))
+      else good=0; fi
+    else
+      address=$(config PANEL_BIND_IP) port=$(config PANEL_HOST)
+      # 401 means Nginx, the API and its session check all answered.
+      code=$(curl -ks -o /dev/null -w '%{http_code}' --max-time 5 --resolve "$port:443:$address" "https://$port/api/auth/me" || true)
+      if [[ "$code" == 401 ]]; then good=$((good + 1)); else good=0; fi
+    fi
+    [[ $good -lt 3 ]] || return 0
+    sleep "${ARCADENODE_DEPLOY_PAUSE:-3}"
+  done
+  return 1
+}
+
+start() {
+  local release=$1
+  if [[ $ROLE == node ]]; then
+    # Only the file service is replaced. Game containers belong to the panel and keep running.
+    sudo -n "$FILES/arcadenode-quota-update" "$(digest "$release" quota)" && compose "$release" up -d files && healthy
+  else
+    compose "$release" up -d backend frontend && healthy
+  fi
+}
+
+activate() {
+  local next=$1 current="$STATE/current.env" name old
+  if start "$next"; then
+    if [[ -s "$current" ]] && ! cmp -s "$current" "$next"; then
+      # Keep one older release for a rollback and drop the one before it. Docker keeps images that games still use.
+      for name in "${IMAGES[@]}"; do
+        old=$(digest "$STATE/previous.env" "$name")
+        [[ -z "$old" || "$old" == "$(digest "$current" "$name")" || "$old" == "$(digest "$next" "$name")" ]] ||
+          docker image rm "$REGISTRY/arcadenode-$name@$old" >/dev/null 2>&1 || true
+      done
+      cp "$current" "$STATE/previous.env"
+    fi
+    cp "$next" "$STATE/current.env.new" && mv -f "$STATE/current.env.new" "$current"
+    log "$ROLE is running commit $(sed -n 's/^ARCADENODE_COMMIT=//p' "$current")"
+    return 0
+  fi
+  [[ $ROLE == node ]] && docker logs --tail 60 arcadenode-files >&2 || true
+  [[ $ROLE == panel ]] && compose "$next" logs --tail 60 backend >&2 || true
+  [[ -s "$current" ]] || die "The first deploy did not become healthy. There is no earlier release to return to."
+  log "Not healthy. Returning to the previous release."
+  if start "$current"; then die "The release failed. The previous one is running again."; fi
+  die "The release failed and the previous one did not start either. This host needs a person."
+}
+
+case "$VERB" in
+  deploy)
+    COMMIT="${REQUEST[1]:-}" EXPECTED="${REQUEST[2]:-}"
+    [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || die "Request refused."
+    [[ "$(cat -- "${BUNDLE[@]}" | sha256sum | cut -d' ' -f1)" == "$EXPECTED" ]] ||
+      die "The deploy files on this host differ from the release. Review them and run setup-host.sh again."
+    declare -A WANTED=()
+    for item in "${REQUEST[@]:3}"; do
+      [[ "$item" =~ ^([a-z-]{1,30})=(sha256:[0-9a-f]{64})$ ]] || die "Request refused."
+      WANTED[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
+    done
+    NEXT="$WORK/next.env"
+    printf 'ARCADENODE_COMMIT=%s\n' "$COMMIT" > "$NEXT"
+    for name in "${IMAGES[@]}"; do
+      [[ -n "${WANTED[$name]:-}" ]] || die "The release has no $name image."
+      printf '%s=%s\n' "$(variable "$name")" "${WANTED[$name]}" >> "$NEXT"
+    done
+
+    IFS= read -r TOKEN || [[ -n "${TOKEN:-}" ]] || die "No registry token on stdin."
+    printf '%s' "$TOKEN" | docker login ghcr.io --username x-access-token --password-stdin >/dev/null
+    unset TOKEN
+    for name in "${IMAGES[@]}"; do
+      # The panel host only needs the digests of the game images. The nodes run them.
+      [[ $ROLE == node || $name == api || $name == ui ]] || continue
+      log "Pulling $name"
+      docker pull --quiet "$REGISTRY/arcadenode-$name@${WANTED[$name]}" >/dev/null
+      # A tag keeps "docker image prune" from deleting an image that no container uses yet.
+      docker tag "$REGISTRY/arcadenode-$name@${WANTED[$name]}" "arcadenode-release/$name:${COMMIT:0:12}"
+    done
+    if [[ $ROLE == panel ]]; then
+      log "Applying database migrations"
+      compose "$NEXT" --profile maintenance run --rm -T migrate || die "The migration failed. The running panel was not changed."
+    fi
+    activate "$NEXT" ;;
+  rollback)
+    [[ -s "$STATE/previous.env" ]] || die "There is no earlier release."
+    # Database migrations stay applied.
+    cp "$STATE/previous.env" "$WORK/next.env"
+    activate "$WORK/next.env" ;;
+  *) die "Request refused." ;;
+esac
