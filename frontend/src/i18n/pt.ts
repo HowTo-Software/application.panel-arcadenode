@@ -65,7 +65,6 @@ export const pt: Record<string, string> = {
   "Email": "E-mail",
   "Email is required": "Informe o e-mail",
   "Invalid email address": "Endereço de e-mail inválido",
-  "Minimum 8 characters": "Mínimo de 8 caracteres",
   "Confirm Password": "Confirmar senha",
   "Please confirm your password": "Confirme sua senha",
   "Passwords do not match": "As senhas não coincidem",

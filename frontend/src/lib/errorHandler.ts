@@ -15,7 +15,9 @@ interface ApiErrorResponse {
 export function getErrorMessage(error: unknown, fallback = translate('An unexpected error occurred')): string {
   if (error instanceof AxiosError) {
     const data = error.response?.data as ApiErrorResponse | undefined
-    const server = data?.message || data?.title
+    // Validation failures carry a generic title; the reasons are listed per field.
+    const reasons = Object.values(data?.errors ?? {}).flat().map((reason) => translate(reason)).join(' ')
+    const server = data?.message || reasons || data?.title
     return (server ? translate(server) : error.message || fallback) + getDiagnosticReference(error)
   }
 
