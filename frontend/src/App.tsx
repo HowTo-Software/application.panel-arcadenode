@@ -8,6 +8,7 @@ import Dashboard from '@/pages/Dashboard'
 import Servers from '@/pages/Servers'
 import ServerDetail from '@/pages/ServerDetail'
 import Nodes from '@/pages/admin/Nodes'
+import NodeDetail from '@/pages/admin/NodeDetail'
 import Users from '@/pages/admin/Users'
 import Eggs from '@/pages/admin/Eggs'
 import Settings from '@/pages/Settings'
@@ -68,6 +69,14 @@ function App() {
           element={
             <AdminRoute>
               <Nodes />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="admin/nodes/:id"
+          element={
+            <AdminRoute>
+              <NodeDetail />
             </AdminRoute>
           }
         />
