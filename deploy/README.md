@@ -88,3 +88,17 @@ Ainda é necessário executar e registrar, em homologação Linux com SQL Server
 Em uma VM Alpine isolada, o cliente do painel autenticou com mTLS no Docker Engine 29.10.1, leu os contadores de CPU e o limite de memória de um container Linux e confirmou a entrega de uma linha do console pelos logs do container. Na mesma VM, o SQL Server 2022 em Docker aplicou a cadeia de migrations, preservou um registro legado e autenticou uma conta Pterodactyl sintética com a senha original e TOTP. O ensaio também verificou os locks em duas conexões com os grants de runtime. O node de arquivos rodou em Docker com UID não privilegiado e passou pelos testes de captura, restauração, integridade e permissões de volumes sintéticos. A imagem atual da API também gravou e releu o volume privado de chaves em dois containers sucessivos executados sem root. O Nginx executado sem root serviu o frontend por HTTPS na VM e enviou as políticas CSP e HSTS. O aceite no destino exige as imagens dos jogos, a rede, o driver de quota e o banco de homologação.
 
 No ensaio conjunto de quota e arquivos, o XFS limitou a escrita de um container a 32 MiB, preservou o volume com dados e manteve a leitura após reiniciar o driver. Um node de arquivos já em execução descobriu o volume pelo UUID via configuração gerenciada. As chamadas mTLS confirmaram download, upload, medição e backup. O mesmo UUID passou a apontar para o conteúdo novo após a recriação do volume. [Configuração dos nodes de arquivos](../docs/ARQUIVOS_NODES_PT-BR.md)
+
+## Mounts (pastas extras nos jogos / extra folders in games)
+
+Nenhuma pasta é liberada por padrão. Para liberar uma, crie-a no node dentro de `/srv/arcadenode-mounts/` (legível pelo usuário 10001) e acrescente no node correspondente do `nodes.json`: / No folder is available by default. To allow one, create it on the node under `/srv/arcadenode-mounts/` (readable by user 10001) and add it to that node in `nodes.json`:
+
+```json
+"Mounts": [ { "Name": "maps", "Source": "/srv/arcadenode-mounts/maps", "Target": "/mnt/maps", "ReadOnly": true } ]
+```
+
+Reinicie o painel; depois um SuperAdmin escolhe os servidores em Administração → Mounts. / Restart the panel; a SuperAdmin then picks the servers in Administration → Mounts.
+
+## SFTP
+
+Desligado por padrão; veja as variáveis `SFTP_*` em `.env.example`. No deploy por runner, a mudança no `docker-compose.yml` exige rodar `setup-host.sh panel` de novo no host do painel antes da release. / Off by default; see the `SFTP_*` variables in `.env.example`. With runner deployment, the `docker-compose.yml` change requires running `setup-host.sh panel` again on the panel host before the release.

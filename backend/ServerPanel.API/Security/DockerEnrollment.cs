@@ -16,6 +16,16 @@ public sealed class EnrolledDockerNode
     public string QuotaVolumeDriver { get; set; } = "";
     public string QuotaSizeOption { get; set; } = "size";
     public bool QuotaEnforcementVerified { get; set; }
+    /// <summary>Node folders the operator allows games to receive. None unless listed here.</summary>
+    public GameMount[] Mounts { get; set; } = [];
+}
+
+public sealed class GameMount
+{
+    public string Name { get; set; } = "";
+    public string Source { get; set; } = "";
+    public string Target { get; set; } = "";
+    public bool ReadOnly { get; set; } = true;
 }
 
 public sealed class ApprovedGameImage
@@ -40,6 +50,8 @@ public sealed class DockerEnrollment
                 throw DiagnosticLog.Mark(new InvalidOperationException("Enrolled Docker nodes require client certificate, key, and trusted CA."), DiagnosticPoints.NodeEnrollment);
             if (node.CpuCapacityPercent is < 1 or > 409_600)
                 throw DiagnosticLog.Mark(new InvalidOperationException("The node CPU capacity must be between 1 and 409600 percent."), DiagnosticPoints.NodeEnrollment);
+            if (!ValidMounts(node.Mounts))
+                throw DiagnosticLog.Mark(new InvalidOperationException("Mounts need a unique name and target, a source under /srv/arcadenode-mounts and a target under /mnt."), DiagnosticPoints.NodeEnrollment);
         }
         _images = configuration.GetSection("Docker:Images").Get<ApprovedGameImage[]>() ?? Array.Empty<ApprovedGameImage>();
         var identities = _images.SelectMany(image => image.Alias is null ? new[] { image.Image } : new[] { image.Image, image.Alias }).ToArray();
@@ -54,6 +66,21 @@ public sealed class DockerEnrollment
                 throw DiagnosticLog.Mark(new InvalidOperationException("Approved images must use a single quota-controlled home directory."), DiagnosticPoints.DockerImage);
         }
     }
+
+    private static bool ValidMounts(GameMount[] mounts)
+    {
+        // Only two fixed parents, plain names and no dot segments: a configuration mistake cannot expose the node.
+        static bool Under(string path, string parent) => path.StartsWith(parent + "/", StringComparison.Ordinal) && path.Length <= 200 &&
+            path[(parent.Length + 1)..].Split('/').All(part => System.Text.RegularExpressions.Regex.IsMatch(part, @"^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$"));
+        return mounts.Length <= 16 &&
+            mounts.All(mount => System.Text.RegularExpressions.Regex.IsMatch(mount.Name, @"^[a-z0-9][a-z0-9-]{0,31}$") &&
+                Under(mount.Source, "/srv/arcadenode-mounts") && Under(mount.Target, "/mnt")) &&
+            mounts.Select(mount => mount.Name).Distinct(StringComparer.Ordinal).Count() == mounts.Length &&
+            mounts.Select(mount => mount.Target).Distinct(StringComparer.Ordinal).Count() == mounts.Length;
+    }
+
+    public IReadOnlyList<GameMount> MountsOf(string endpoint) =>
+        NormalizeEndpoint(endpoint) is { } canonical && _nodes.TryGetValue(canonical, out var node) ? node.Mounts : [];
 
     public static string CanonicalEndpoint(string endpoint) =>
         NormalizeEndpoint(endpoint) ??

@@ -537,6 +537,10 @@ namespace ServerPanel.API.Migrations.Postgres
                     b.Property<DateTime?>("MigrationVolumeVerifiedAt")
                         .HasColumnType("timestamp without time zone");
 
+                    b.Property<string>("Mounts")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)

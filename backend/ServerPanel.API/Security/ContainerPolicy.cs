@@ -7,6 +7,9 @@ namespace ServerPanel.API.Security;
 
 public static class ContainerPolicy
 {
+    public static string[] MountNames(string? stored) =>
+        stored is null ? [] : JsonSerializer.Deserialize<string[]>(stored) ?? [];
+
     public static CreateContainerParameters Build(GameServer server, EnrolledDockerNode node, ApprovedGameImage image, string volume)
     {
         SecurityLimits.Resources(server.MemoryLimit, server.CpuLimit, server.DiskLimit, server.Port);
@@ -22,6 +25,13 @@ public static class ContainerPolicy
             bindings.Add(hostPort + "/tcp", new[] { new PortBinding { HostIP = node.GameBindAddress, HostPort = hostPort } });
             bindings.Add(hostPort + "/udp", new[] { new PortBinding { HostIP = node.GameBindAddress, HostPort = hostPort } });
         }
+        var mounts = new List<Mount> { new() { Type = "volume", Source = volume, Target = image.DataPath, ReadOnly = false } };
+        foreach (var name in MountNames(server.Mounts))
+        {
+            var extra = node.Mounts.SingleOrDefault(mount => mount.Name == name)
+                ?? throw new InvalidOperationException("A mount of this server is no longer allowed on its node.");
+            mounts.Add(new Mount { Type = "bind", Source = extra.Source, Target = extra.Target, ReadOnly = extra.ReadOnly });
+        }
         return new CreateContainerParameters
         {
             Name = $"arcadenode-{server.Id:N}", Image = image.Image, User = "10001:10001",
@@ -34,7 +44,7 @@ public static class ContainerPolicy
                 NanoCPUs = checked((long)server.CpuLimit * 10_000_000), CpusetCpus = cpuSet, PidsLimit = 512,
                 Privileged = false, ReadonlyRootfs = true, NetworkMode = node.GameNetwork,
                 CapDrop = new[] { "ALL" }, SecurityOpt = new[] { "no-new-privileges:true" },
-                Mounts = new[] { new Mount { Type = "volume", Source = volume, Target = image.DataPath, ReadOnly = false } },
+                Mounts = mounts,
                 Tmpfs = new Dictionary<string, string> { ["/tmp"] = "rw,nosuid,nodev,noexec,size=64m,mode=1777" },
                 PortBindings = bindings,
                 LogConfig = new LogConfig { Type = "json-file", Config = new Dictionary<string, string> { ["max-size"] = "10m", ["max-file"] = "3" } },

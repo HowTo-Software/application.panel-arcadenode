@@ -12,6 +12,7 @@ import NodeDetail from '@/pages/admin/NodeDetail'
 import Overview from '@/pages/admin/Overview'
 import AdminServers from '@/pages/admin/AdminServers'
 import Locations from '@/pages/admin/Locations'
+import Mounts from '@/pages/admin/Mounts'
 import Users from '@/pages/admin/Users'
 import Eggs from '@/pages/admin/Eggs'
 import Settings from '@/pages/Settings'
@@ -105,6 +106,14 @@ function App() {
             <AdminRoute>
               <Locations />
             </AdminRoute>
+          }
+        />
+        <Route
+          path="admin/mounts"
+          element={
+            <SuperAdminRoute>
+              <Mounts />
+            </SuperAdminRoute>
           }
         />
         <Route

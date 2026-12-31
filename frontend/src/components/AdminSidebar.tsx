@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import {
   ArrowsRightLeftIcon, Cog6ToothIcon, CubeIcon, DocumentTextIcon, GlobeAmericasIcon, HomeIcon, KeyIcon,
-  PlusIcon, ServerStackIcon, TagIcon, UsersIcon,
+  FolderPlusIcon, PlusIcon, ServerStackIcon, TagIcon, UsersIcon,
 } from '@heroicons/react/24/outline'
 import { useAuthStore } from '@/stores/authStore'
 import { useI18n } from '@/i18n'
@@ -31,6 +31,7 @@ export function AdminSidebar() {
     {
       title: t('Serviços'),
       links: [
+        { to: '/admin/mounts', label: t('Mounts'), icon: FolderPlusIcon, show: superAdmin },
         { to: '/admin/eggs', label: t('Eggs e categorias'), icon: DocumentTextIcon, show: true },
         { to: '/admin/deploy', label: t('Criar servidor'), icon: PlusIcon, show: true },
         { to: '/admin/plans', label: t('Planos'), icon: TagIcon, show: superAdmin },

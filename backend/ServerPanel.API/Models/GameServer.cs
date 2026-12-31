@@ -43,6 +43,10 @@ public class GameServer
 
     public string? AdditionalPorts { get; set; } // JSON array of extra ports
 
+    /// <summary>JSON array with the names of the node mounts this server receives.</summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(400)]
+    public string? Mounts { get; set; }
+
     [MaxLength(50)]
     public string IpAddress { get; set; } = "0.0.0.0";
 

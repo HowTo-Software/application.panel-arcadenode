@@ -88,6 +88,32 @@ public static class Runner
 
             await SftpProbe.RunAsync(fixture, Password, Check);
 
+            await Check("Mounts come only from the operator list and are limited to safe folders", async () =>
+            {
+                static IConfiguration NodeWith(string source, string target) => new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Docker:Nodes:0:Endpoint"] = "https://node.example.test:2376", ["Docker:Nodes:0:ClientCertificatePath"] = "c",
+                    ["Docker:Nodes:0:ClientKeyPath"] = "k", ["Docker:Nodes:0:CaCertificatePath"] = "a",
+                    ["Docker:Nodes:0:Mounts:0:Name"] = "maps", ["Docker:Nodes:0:Mounts:0:Source"] = source, ["Docker:Nodes:0:Mounts:0:Target"] = target
+                }).Build();
+                var environment = fixture.Services.GetRequiredService<IWebHostEnvironment>();
+                foreach (var (source, target) in new[]
+                {
+                    ("/etc", "/mnt/a"), ("/srv/arcadenode-mounts", "/mnt/a"), ("/srv/arcadenode-mounts/../x", "/mnt/a"),
+                    ("/srv/arcadenode-mounts/a", "/home/minecraft"), ("/srv/arcadenode-mounts/a", "/mnt/../etc")
+                })
+                    AssertThrows<InvalidOperationException>(() => new DockerEnrollment(NodeWith(source, target), environment));
+                var mount = new DockerEnrollment(NodeWith("/srv/arcadenode-mounts/maps", "/mnt/maps"), environment)
+                    .MountsOf("https://node.example.test:2376").Single();
+                Assert(mount.ReadOnly, "A mount was writable by default");
+
+                using var refused = await owner.GetAsync("/api/admin/mounts");
+                using var foreign = await owner.PutAsJsonAsync($"/api/admin/mounts/servers/{fixture.SecondServerId}", new { mounts = new[] { "maps" } });
+                using var unknown = await admin.PutAsJsonAsync($"/api/admin/mounts/servers/{fixture.SecondServerId}", new { mounts = new[] { "maps" } });
+                Assert(refused.StatusCode == HttpStatusCode.Forbidden && foreign.StatusCode == HttpStatusCode.Forbidden &&
+                    unknown.StatusCode == HttpStatusCode.BadRequest, "Mount access or the operator list was bypassed");
+            });
+
             await Check("Locations and the all-servers list are for administrators only", async () =>
             {
                 using var refusedList = await owner.GetAsync("/api/admin/servers");

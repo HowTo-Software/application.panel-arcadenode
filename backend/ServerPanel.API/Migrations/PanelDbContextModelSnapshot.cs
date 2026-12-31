@@ -536,6 +536,10 @@ namespace ServerPanel.API.Migrations
                     b.Property<DateTime?>("MigrationVolumeVerifiedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("Mounts")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)

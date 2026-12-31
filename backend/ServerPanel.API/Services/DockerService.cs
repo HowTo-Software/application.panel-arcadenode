@@ -63,7 +63,7 @@ public sealed class DockerService(PanelDbContext db, IDockerClientFactory client
                     previous.Config?.Image != image.Image ||
                     (previous.HostConfig?.CpusetCpus ?? "") != (container.HostConfig.CpusetCpus ?? "") ||
                     container.Labels.Any(label => Value(previous.Config?.Labels, label.Key) != label.Value) ||
-                    previous.Mounts?.Count != 1 || !previous.Mounts.Any(mount => mount.Type == "volume" &&
+                    previous.Mounts?.Count != container.HostConfig.Mounts.Count || !previous.Mounts.Any(mount => mount.Type == "volume" &&
                         mount.Name == volumeName && mount.Destination == image.DataPath))
                     throw new InvalidOperationException("Existing migration container does not match the staged target.");
                 return previous.ID;
