@@ -56,17 +56,19 @@ public sealed class NodeSftpFiles(IServiceScopeFactory scopes, NodeFileClient no
     private async Task ChangeAsync(ServerPermission required, string? action, string path, Func<Guid, Task<HttpStatusCode>> operation,
         CancellationToken token)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        await using var lease = await scope.ServiceProvider.GetRequiredService<ServerOperationGate>().AcquireAsync(identity.ServerId, token);
+        await using var lockScope = scopes.CreateAsyncScope();
+        await using var lease = await lockScope.ServiceProvider.GetRequiredService<ServerOperationGate>().AcquireAsync(identity.ServerId, token);
         var nodeId = await AuthorizeAsync(required, fresh: true, token);
         var status = await operation(nodeId);
         Ensure(status);
-        if (action is not null) await LogAsync(scope.ServiceProvider, action, path, token);
+        if (action is not null) await LogAsync(action, path, token);
     }
 
-    private async Task LogAsync(IServiceProvider services, string action, string path, CancellationToken token)
+    private async Task LogAsync(string action, string path, CancellationToken token)
     {
-        var db = services.GetRequiredService<PanelDbContext>();
+        // Not the lock's scope: its transaction is rolled back on release.
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PanelDbContext>();
         var route = $"/sftp/servers/{identity.ServerId}/{action}/{path}";
         db.AuditLogs.Add(new AuditLog
         {
@@ -108,15 +110,25 @@ public sealed class NodeSftpFiles(IServiceScopeFactory scopes, NodeFileClient no
         var nodeId = await AuthorizeAsync(ServerPermission.FileList, fresh: false, token);
         var entries = new List<SftpEntry>();
         string? cursor = null;
-        do
+        var restarts = 0;
+        while (entries.Count < MaxEntries)
         {
             var (status, bytes) = await nodes.ListAsync(nodeId, identity.ServerId, path, cursor, null, token);
+            // The folder changed between two pages (a running game writes all the time): start the listing again.
+            if (status == HttpStatusCode.Conflict)
+            {
+                if (++restarts > 3) throw new SftpException(SftpStatus.Failure, "The folder is changing. Try again.");
+                entries.Clear();
+                cursor = null;
+                continue;
+            }
             Ensure(status);
             var page = JsonSerializer.Deserialize<Page>(bytes!, Json) ?? throw new SftpException(SftpStatus.Failure, "Invalid listing.");
             entries.AddRange(page.Entries.Select(entry => new SftpEntry(entry.Name, entry.IsDirectory, entry.Size ?? 0,
                 entry.Modified ?? DateTimeOffset.UnixEpoch, entry.Mode)));
             cursor = page.Truncated ? page.NextCursor : null;
-        } while (cursor is not null && entries.Count < MaxEntries);
+            if (cursor is null) break;
+        }
         return entries;
     }
 
@@ -164,6 +176,17 @@ public sealed class NodeSftpFiles(IServiceScopeFactory scopes, NodeFileClient no
     public Task RenameAsync(string source, string destination, CancellationToken token) =>
         ChangeAsync(ServerPermission.FileUpdate, "rename", source,
             node => nodes.MoveAsync(node, identity.ServerId, source, destination, token), token);
+
+    /// <summary>Same permission and node route as the web file manager. An unchanged mode needs no permission.</summary>
+    public async Task ChangeModeAsync(string path, int mode, CancellationToken token)
+    {
+        var entry = await StatAsync(path, token) ?? throw new SftpException(SftpStatus.NoSuchFile, "No such file.");
+        var requested = Convert.ToString(mode & 0x1ff, 8).PadLeft(3, '0');
+        if (entry.Mode == requested) return;
+        var slash = path.LastIndexOf('/');
+        await ChangeAsync(ServerPermission.FileUpdate, "chmod", path, node => nodes.ChangePermissionsAsync(node, identity.ServerId,
+            slash < 0 ? "" : path[..slash], [path[(slash + 1)..]], requested, token), token);
+    }
 
     public async Task RemoveAsync(string path, bool directory, CancellationToken token)
     {

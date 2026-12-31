@@ -22,6 +22,9 @@ public sealed class FakeVolume
     public readonly ConcurrentDictionary<string, byte[]> Files = new(StringComparer.Ordinal);
     public readonly ConcurrentDictionary<string, bool> Directories = new(StringComparer.Ordinal);
     public readonly ConcurrentDictionary<string, byte[]> Staged = new(StringComparer.Ordinal);
+    public readonly ConcurrentDictionary<string, string> Modes = new(StringComparer.Ordinal);
+    /// <summary>How many of the next listings answer that the folder changed.</summary>
+    public int ChangingListings;
 
     public (int Status, object? Response) Handle(string path, string method, byte[] body, string queryString)
     {
@@ -34,10 +37,16 @@ public sealed class FakeVolume
         if (route == "/stat")
         {
             if (name.Length == 0 || Directories.ContainsKey(name)) return (200, new { isDirectory = true, size = 0L, modified, mode = "750" });
-            return Files.TryGetValue(name, out var file) ? (200, new { isDirectory = false, size = (long)file.Length, modified, mode = "640" }) : (404, null);
+            return Files.TryGetValue(name, out var file)
+                ? (200, new { isDirectory = false, size = (long)file.Length, modified, mode = Modes.GetValueOrDefault(name, "640") }) : (404, null);
         }
         if (route is "" or "/page")
         {
+            if (ChangingListings > 0)
+            {
+                ChangingListings--;
+                return (409, null);
+            }
             var prefix = name.Length == 0 ? "" : name + "/";
             var entries = Directories.Keys.Select(key => (key, directory: true)).Concat(Files.Keys.Select(key => (key, directory: false)))
                 .Where(entry => entry.key.StartsWith(prefix, StringComparison.Ordinal) && !entry.key[prefix.Length..].Contains('/'))
@@ -83,6 +92,13 @@ public sealed class FakeVolume
         using var json = JsonDocument.Parse(body.Length == 0 ? "{}"u8.ToArray() : body);
         string J(string property) => json.RootElement.GetProperty(property).GetString() ?? "";
         if (route == "/directories") return Directories.TryAdd(J("path"), true) ? (201, null) : (409, null);
+        if (route == "/chmod")
+        {
+            var folder = J("directory");
+            foreach (var entry in json.RootElement.GetProperty("entries").EnumerateArray())
+                Modes[folder.Length == 0 ? entry.GetString()! : folder + "/" + entry.GetString()] = J("mode");
+            return (204, null);
+        }
         if (route == "/move")
         {
             if (Files.ContainsKey(J("destination")) || !Files.TryRemove(J("source"), out var moved)) return (409, null);
@@ -192,6 +208,28 @@ internal static class SftpProbe
                 Require(!volume.Files.ContainsKey("Server/map.bin") && volume.Staged.IsEmpty, "Rename or cleanup failed");
                 await Database(async db => Require(await db.AuditLogs.AnyAsync(log => log.Method == "SFTP" && log.ServerId == fixture.ServerId),
                     "SFTP changes are missing from the activity log"));
+            });
+            await check("SFTP applies permission changes and survives a folder that changes while it is listed", () =>
+            {
+                using var client = Connect("owner.audit001", password);
+                client.ChangePermissions("/Server/test.ini", 755);
+                Require(volume.Modes.GetValueOrDefault("Server/test.ini") == "755", "A permission change was reported but not applied");
+                volume.ChangingListings = 2;
+                Require(client.ListDirectory("/Server").Any(entry => entry.Name == "test.ini"), "A changing folder was not listed again");
+                volume.ChangingListings = 100;
+                Denied(() => client.ListDirectory("/Server").ToList(), "An endlessly changing folder was reported as complete");
+                volume.ChangingListings = 0;
+                return Task.CompletedTask;
+            });
+            await check("SFTP answers every new connection", () =>
+            {
+                for (var connection = 0; connection < 60; connection++)
+                {
+                    using var client = Connect("owner.audit001", password);
+                    Require(client.Exists("/Server"), "A new connection did not answer");
+                    client.Disconnect();
+                }
+                return Task.CompletedTask;
             });
             await check("SFTP follows member permissions and ends access during a session", async () =>
             {

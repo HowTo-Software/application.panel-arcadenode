@@ -112,6 +112,30 @@ public static class Runner
                 using var unknown = await admin.PutAsJsonAsync($"/api/admin/mounts/servers/{fixture.SecondServerId}", new { mounts = new[] { "maps" } });
                 Assert(refused.StatusCode == HttpStatusCode.Forbidden && foreign.StatusCode == HttpStatusCode.Forbidden &&
                     unknown.StatusCode == HttpStatusCode.BadRequest, "Mount access or the operator list was bypassed");
+
+                var stopped = fixture.SecondNode.ReportStopped;
+                fixture.SecondNode.ReportStopped = true;
+                try
+                {
+                    var before = fixture.SecondNode.Requests.Count;
+                    using var assigned = await admin.PutAsJsonAsync($"/api/admin/mounts/servers/{fixture.SecondServerId}", new { mounts = new[] { "maps" } });
+                    Assert(assigned.StatusCode == HttpStatusCode.NoContent, $"A listed mount was not assigned ({(int)assigned.StatusCode})");
+                    var create = fixture.SecondNode.Requests.Skip(before).Single(request => request.Path.EndsWith("/containers/create"));
+                    Assert(create.Body.Contains("/srv/arcadenode-mounts/maps") && create.Body.Contains("/mnt/maps"),
+                        "The rebuilt container does not receive the mount");
+                    using var check = fixture.Services.CreateScope();
+                    var saved = await check.ServiceProvider.GetRequiredService<PanelDbContext>().Servers.AsNoTracking()
+                        .SingleAsync(server => server.Id == fixture.SecondServerId);
+                    Assert(saved.Mounts == "[\"maps\"]" && saved.ContainerId != "second", "The mount or the new container was not saved");
+                }
+                finally
+                {
+                    fixture.SecondNode.ReportStopped = stopped;
+                    // Later probes expect the server as it was seeded.
+                    using var restore = fixture.Services.CreateScope();
+                    await restore.ServiceProvider.GetRequiredService<PanelDbContext>().Servers.Where(server => server.Id == fixture.SecondServerId)
+                        .ExecuteUpdateAsync(set => set.SetProperty(server => server.Mounts, (string?)null).SetProperty(server => server.ContainerId, "second"));
+                }
             });
 
             await Check("Locations and the all-servers list are for administrators only", async () =>
@@ -2127,6 +2151,11 @@ public static class Runner
 
                     Task<VolumeVerification.VolumeReceipt> Capture() =>
                         VolumeVerification.CaptureAsync(id, volume, VolumeVerification.ContainedLinksVersion, CancellationToken.None);
+                });
+                await Check("Linux SFTP uploads replace files atomically, keep permissions and stay inside the volume", async () =>
+                {
+                    if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
+                    await SftpVolumeProbe.RunAsync(fixture.Root);
                 });
                 await Check("Linux Zomboid volume verification reads both layouts without changing launchers, saves or the player database", async () =>
                 {

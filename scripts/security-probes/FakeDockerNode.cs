@@ -344,6 +344,7 @@ public sealed class FakeDockerNode(SecurityFixture fixture, X509Certificate2? se
             Signals.Enqueue(signal);
             return ReportStopped ? (409, new { message = "Container is not running" }) : (204, "");
         }
+        if (path.Contains("/containers/") && path.EndsWith("/rename")) return (204, "");
         if (path.EndsWith("/start") || path.EndsWith("/stop") || path.EndsWith("/restart") || method == "DELETE") return (204, "");
         return (404, new { });
     }

@@ -24,6 +24,7 @@ public interface ISftpFiles
     Task CommitAsync(string path, string upload, CancellationToken token);
     Task AbortAsync(string path, string upload, CancellationToken token);
     Task MakeDirectoryAsync(string path, CancellationToken token);
+    Task ChangeModeAsync(string path, int mode, CancellationToken token);
     Task RemoveAsync(string path, bool directory, CancellationToken token);
     Task RenameAsync(string source, string destination, CancellationToken token);
 }

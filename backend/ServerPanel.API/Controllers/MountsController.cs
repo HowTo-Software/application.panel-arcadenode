@@ -42,10 +42,12 @@ public sealed class MountsController(PanelDbContext db, DockerEnrollment enrollm
     }
 
     [HttpPut("servers/{serverId:guid}")]
-    public async Task<IActionResult> Set(Guid serverId, ServerMounts input, [FromServices] ServerOperationGate gate,
+    public async Task<IActionResult> Set(Guid serverId, ServerMounts input, [FromServices] IServiceScopeFactory scopes,
         [FromServices] IDockerService docker, [FromServices] ILogger<MountsController> logger, CancellationToken token)
     {
-        await using var lease = await gate.AcquireAsync(serverId, token);
+        // The lock is a transaction of its own scope: saving through it would be undone when the lock is released.
+        await using var lockScope = scopes.CreateAsyncScope();
+        await using var lease = await lockScope.ServiceProvider.GetRequiredService<ServerOperationGate>().AcquireAsync(serverId, token);
         var server = await db.Servers.SingleOrDefaultAsync(row => row.Id == serverId, token);
         if (server is null) return NotFound();
         if (server.MigrationPending || server.Status is not (ServerStatus.Stopped or ServerStatus.Error) || string.IsNullOrWhiteSpace(server.ContainerId))

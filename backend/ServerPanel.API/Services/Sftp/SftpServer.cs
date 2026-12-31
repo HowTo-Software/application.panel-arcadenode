@@ -102,16 +102,18 @@ public sealed class SftpServer(SftpOptions options, IServiceScopeFactory scopes,
                 return identity is null ? null : new ClaimsPrincipal(new ClaimsIdentity("sftp"));
             }
 
+            // Subscribed before the channel opens: a client may send its subsystem request right away.
+            var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.ChannelOpening += (_, opening) => opening.Channel.Request += (_, e) =>
+            {
+                e.IsAuthorized = identity is not null && e.RequestType == "subsystem" &&
+                    e.Request.ConvertTo<SubsystemRequest>().Name == "sftp" && requested.TrySetResult();
+            };
+
             await session.ConnectAsync(client.GetStream(), lifetime.Token);
             using var channel = await session.AcceptChannelAsync(lifetime.Token);
             if (identity is null) return;
 
-            var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            channel.Request += (_, e) =>
-            {
-                e.IsAuthorized = e.RequestType == "subsystem" &&
-                    e.Request.ConvertTo<SubsystemRequest>().Name == "sftp" && requested.TrySetResult();
-            };
             var stream = new SshStream(channel);
             await requested.Task.WaitAsync(lifetime.Token);
             lifetime.CancelAfter(IdleTime);

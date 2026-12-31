@@ -806,6 +806,14 @@ public sealed partial class LinuxGameFiles : IDisposable
         await writeContent(file, cancellationToken);
         await file.FlushAsync(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+        if (replacing && EntryExists(directory, name))
+        {
+            // An edit keeps the permissions of the file it replaces.
+            using var previous = Resolve(directory, name, noFollow: true);
+            var info = Describe(previous, StatType | StatMode);
+            if ((info.Mode & FileTypeMask) == RegularFileType &&
+                ChangeModeNative(DescriptorPath(handle), (uint)(info.Mode & PermissionBits)) != 0) throw OpenFailure();
+        }
 
         // A replacement stages a complete inode under a unique name, then renames it within the same directory.
         var staging = replacing ? $".arcadenode-edit-{Guid.NewGuid():N}" : name;

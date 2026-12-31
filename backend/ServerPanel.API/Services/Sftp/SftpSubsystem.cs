@@ -35,6 +35,8 @@ public sealed class SftpSubsystem(Stream stream, ISftpFiles files, ILogger logge
         public bool Failed;
         public IReadOnlyList<SftpEntry>? Entries;
         public int Next;
+        // Permissions asked for during an upload: applied once the file is in place.
+        public int? Mode;
     }
 
     private readonly Dictionary<string, FileHandle> _handles = new(StringComparer.Ordinal);
@@ -112,9 +114,23 @@ public sealed class SftpSubsystem(Stream stream, ISftpFiles files, ILogger logge
                     ? new SftpEntry("", true, 0, handle.Modified)
                     : new SftpEntry("", false, handle.Size, handle.Modified));
             }
-            // Clients set times and permissions after an upload; the panel manages them, so the request is accepted and ignored.
-            case SetStat or FSetStat:
+            // Only permissions are applied. Times and owners belong to the node and are accepted without effect.
+            case SetStat:
+            {
+                var path = NotRoot(reader.String());
+                if (reader.Permissions() is { } mode) await files.ChangeModeAsync(path, mode, token);
                 return StatusReply(id, SftpStatus.Ok);
+            }
+            case FSetStat:
+            {
+                var handle = Get(reader.String());
+                if (reader.Permissions() is { } mode)
+                {
+                    if (handle.Upload is not null) handle.Mode = mode;
+                    else await files.ChangeModeAsync(handle.Path, mode, token);
+                }
+                return StatusReply(id, SftpStatus.Ok);
+            }
             case OpenDir:
             {
                 var path = Normalize(reader.String());
@@ -248,6 +264,7 @@ public sealed class SftpSubsystem(Stream stream, ISftpFiles files, ILogger logge
             await files.AbortAsync(handle.Path, handle.Upload!, CancellationToken.None);
             throw;
         }
+        if (handle.Mode is { } mode) await files.ChangeModeAsync(handle.Path, mode, token);
     }
 
     private async Task<SftpEntry> RequireAsync(string path, CancellationToken token) =>
@@ -311,6 +328,15 @@ public sealed class SftpSubsystem(Stream stream, ISftpFiles files, ILogger logge
         public long Int64() => BinaryPrimitives.ReadInt64BigEndian(Take(8).Span);
         public ReadOnlyMemory<byte> Blob() => Take(checked((int)UInt32()));
         public string String() => Encoding.UTF8.GetString(Blob().Span);
+
+        /// <summary>The permission bits of an ATTRS block, when it carries them.</summary>
+        public int? Permissions()
+        {
+            var flags = UInt32();
+            if ((flags & 0x1) != 0) Int64();
+            if ((flags & 0x2) != 0) { UInt32(); UInt32(); }
+            return (flags & 0x4) != 0 ? (int)(UInt32() & 0x1ff) : null;
+        }
     }
 
     private sealed class Writer

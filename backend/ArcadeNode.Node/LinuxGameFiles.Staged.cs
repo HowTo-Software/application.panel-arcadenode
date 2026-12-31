@@ -86,7 +86,13 @@ public sealed partial class LinuxGameFiles
         {
             using var directory = OpenParent(relativePath, out var name);
             using (var data = OpenStaged(directory, DataName(sessionId), create: false)) RandomAccess.FlushToDisk(data);
-            if (EntryExists(directory, name) && Stat(relativePath) is not { IsDirectory: false }) return false;
+            if (EntryExists(directory, name))
+            {
+                if (Stat(relativePath) is not { IsDirectory: false } current) return false;
+                // The new content keeps the permissions of the file it replaces (start scripts stay executable).
+                using var staged = OpenStaged(directory, DataName(sessionId), create: false);
+                if (ChangeModeNative(DescriptorPath(staged), Convert.ToUInt32(current.Mode, 8)) != 0) throw OpenFailure();
+            }
             token.ThrowIfCancellationRequested();
             if (RenameNoReplaceNative(directory, DataName(sessionId), directory, name, 0) != 0) throw OpenFailure();
             return true;
