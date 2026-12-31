@@ -87,6 +87,7 @@ public static class Runner
             await Login(owner, "owner", Password); await Login(other, "other", Password); await Login(admin, "admin", Password);
 
             await SftpProbe.RunAsync(fixture, Password, Check);
+            await AccountProbe.RunAsync(fixture, Password, Check);
 
             await Check("Mounts come only from the operator list and are limited to safe folders", async () =>
             {

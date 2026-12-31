@@ -216,10 +216,16 @@ public class AuthService : IAuthService
         return user == null ? null : MapToDto(user);
     }
 
-    public async Task<PagedResult<UserDto>> GetAllUsersAsync(int page = 1, int pageSize = 50)
+    public async Task<PagedResult<UserDto>> GetAllUsersAsync(int page = 1, int pageSize = 50, string? search = null)
     {
         (page, pageSize) = ServerPanel.API.Common.Pagination.Resolve(page, pageSize);
-        var query = _context.Users.OrderByDescending(u => u.CreatedAt);
+        IQueryable<User> query = _context.Users;
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLower();
+            query = query.Where(u => u.Username.ToLower().Contains(term) || u.Email.ToLower().Contains(term));
+        }
+        query = query.OrderByDescending(u => u.CreatedAt);
 
         var total = await query.CountAsync();
         var skip = ServerPanel.API.Common.Pagination.Skip(page, pageSize);
@@ -331,6 +337,7 @@ public class AuthService : IAuthService
         user.Role,
         user.IsActive,
         user.CreatedAt,
-        user.LastLoginAt
+        user.LastLoginAt,
+        user.ProtectedTotpSecret is not null
     );
 }

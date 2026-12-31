@@ -15,6 +15,13 @@ services:
       Sftp__Enabled: ${SFTP_ENABLED:-false}
       Sftp__PublicHost: ${SFTP_PUBLIC_HOST:-}
       Sftp__PublicPort: ${SFTP_PORT:-2022}
+      # "Forgot my password" by email. Without SMTP_HOST and SMTP_FROM it stays off; a SuperAdmin can still create reset links.
+      Email__Host: ${SMTP_HOST:-}
+      Email__Port: ${SMTP_PORT:-587}
+      Email__User: ${SMTP_USER:-}
+      Email__Password: ${SMTP_PASSWORD:-}
+      Email__From: ${SMTP_FROM:-}
+      Email__PanelUrl: https://${PANEL_HOST:?Set PANEL_HOST to the public DNS name}
       CurseForge__ApiKey: ${CURSEFORGE_API_KEY:-}
       Steam__WebApiKey: ${STEAM_WEB_API_KEY:-}
       DatabaseHost__Host: ${DatabaseHost__Host:-}

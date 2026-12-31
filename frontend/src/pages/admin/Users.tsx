@@ -1,15 +1,19 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { adminService } from '@/services/api'
+import { useAuthStore } from '@/stores/authStore'
+import { PasswordLinkDialog, UserDialog, type LinkResult, type UserForm } from '@/components/AdminUserDialogs'
 import { getErrorMessage } from '@/lib/errorHandler'
-import type { InviteCode } from '@/types'
+import type { InviteCode, User } from '@/types'
 import {
   UsersIcon,
   TrashIcon,
   TicketIcon,
   ClipboardDocumentIcon,
   PlusIcon,
+  PencilSquareIcon,
+  KeyIcon,
   ArrowPathIcon,
 } from '@heroicons/react/24/outline'
 import clsx from 'clsx'
@@ -28,10 +32,16 @@ export default function Users() {
     null
   )
 
-  const { data: users, isLoading } = useQuery({
-    queryKey: ['users'],
-    queryFn: adminService.getAllUsers,
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const pageSize = 50
+  const { data: userPage, isLoading } = useQuery({
+    queryKey: ['users', search.trim(), page],
+    queryFn: () => adminService.getUsers(page, pageSize, search.trim()),
+    placeholderData: keepPreviousData,
   })
+  const users = userPage?.items
+  const totalUsers = userPage?.total ?? 0
 
   const { data: inviteCodes, isLoading: isLoadingInvites } = useQuery({
     queryKey: ['inviteCodes'],
@@ -46,6 +56,52 @@ export default function Users() {
     },
     onError: (error: unknown) => {
       toast.error(getErrorMessage(error, t('Não foi possível excluir o usuário')))
+    },
+  })
+
+  const me = useAuthStore((state) => state.user)
+  const isSuperAdmin = me?.role === 'SuperAdmin'
+  // undefined: closed. null: creating. A user: editing.
+  const [editing, setEditing] = useState<User | null | undefined>(undefined)
+  const [link, setLink] = useState<(LinkResult & { username: string }) | null>(null)
+
+  const saveUser = useMutation({
+    mutationFn: async (form: UserForm) => {
+      const { username, email, firstName, lastName, role, isActive } = form
+      if (editing) {
+        await adminService.updateUser(editing.id, { email, firstName, lastName, role, isActive })
+        return null
+      }
+      return { ...(await adminService.createUser({ username, email, firstName, lastName, role })), username }
+    },
+    onSuccess: (created) => {
+      queryClient.invalidateQueries({ queryKey: ['users'] })
+      setEditing(undefined)
+      if (created) setLink(created)
+      else toast.success(t('Usuário atualizado'))
+    },
+    onError: (error: unknown) => {
+      toast.error(getErrorMessage(error, t('Não foi possível salvar o usuário')))
+    },
+  })
+
+  const passwordLink = useMutation({
+    mutationFn: async (user: User) => ({ ...(await adminService.createPasswordLink(user.id)), username: user.username }),
+    onSuccess: setLink,
+    onError: (error: unknown) => {
+      toast.error(getErrorMessage(error, t('Não foi possível gerar o link')))
+    },
+  })
+
+  const removeTwoFactor = useMutation({
+    mutationFn: adminService.removeTwoFactor,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users'] })
+      setEditing(undefined)
+      toast.success(t('Verificação em 2 etapas removida'))
+    },
+    onError: (error: unknown) => {
+      toast.error(getErrorMessage(error, t('Não foi possível remover a verificação em 2 etapas')))
     },
   })
 
@@ -111,8 +167,17 @@ export default function Users() {
           <p>{t('Controle o acesso ao seu workspace e convide sua equipe.')}</p>
         </div>
         <span className="feature-label">
-          {users?.length ?? 0}{' '}{t('usuários cadastrados')}</span>
+          {totalUsers}{' '}{t('usuários cadastrados')}</span>
+        {isSuperAdmin && (
+          <button type="button" className="button button-primary" onClick={() => setEditing(null)}>
+            <PlusIcon className="h-4 w-4" />{t('Novo usuário')}
+          </button>
+        )}
       </div>
+
+      <input type="search" className="form-input form-input-compact [--input-width:18rem] mb-4" maxLength={100}
+        aria-label={t('Buscar usuário')} placeholder={t('Buscar por usuário ou email')} value={search}
+        onChange={(event) => { setSearch(event.target.value); setPage(1) }} />
 
       {users && users.length > 0 ? (
         <div className="bg-panel-card border border-panel-border rounded-xl overflow-x-auto">
@@ -172,7 +237,20 @@ export default function Users() {
                         })
                       : t('Nunca')}
                   </td>
-                  <td className="px-6 py-4 text-right">
+                  <td className="px-6 py-4 text-right whitespace-nowrap">
+                    {isSuperAdmin && (
+                      <>
+                        <button type="button" onClick={() => setEditing(user)} disabled={user.id === me?.id} title={t('Editar usuário')} aria-label={t('Editar usuário')}
+                          className="p-2 text-gray-400 hover:text-white hover:bg-panel-dark rounded-lg transition-colors disabled:opacity-50">
+                          <PencilSquareIcon className="h-5 w-5" />
+                        </button>
+                        <button type="button" onClick={() => passwordLink.mutate(user)} disabled={user.id === me?.id || !user.isActive || passwordLink.isPending}
+                          title={t('Gerar link de senha')} aria-label={t('Gerar link de senha')}
+                          className="p-2 text-gray-400 hover:text-white hover:bg-panel-dark rounded-lg transition-colors disabled:opacity-50">
+                          <KeyIcon className="h-5 w-5" />
+                        </button>
+                      </>
+                    )}
                     <button
                       onClick={() => setShowDeleteConfirm(user.id)}
                       disabled={user.role === 'SuperAdmin'}
@@ -198,6 +276,25 @@ export default function Users() {
           <p className="text-gray-400">{t('Os usuários aparecerão aqui após o cadastro por convite.')}</p>
         </div>
       )}
+
+      {totalUsers > pageSize && (
+        <div className="mt-3 flex justify-end gap-2">
+          <button type="button" className="button button-secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>{t('Página anterior')}</button>
+          <button type="button" className="button button-secondary" disabled={page * pageSize >= totalUsers} onClick={() => setPage(page + 1)}>{t('Próxima página')}</button>
+        </div>
+      )}
+
+      {editing !== undefined && (
+        <UserDialog
+          key={editing?.id ?? 'new'}
+          user={editing}
+          busy={saveUser.isPending}
+          onClose={() => setEditing(undefined)}
+          onSave={(form) => saveUser.mutate(form)}
+          onRemoveTwoFactor={() => editing && removeTwoFactor.mutate(editing.id)}
+        />
+      )}
+      {link && <PasswordLinkDialog link={link} username={link.username} onClose={() => setLink(null)} />}
 
       {/* Delete Confirmation Modal */}
       {showDeleteConfirm && (

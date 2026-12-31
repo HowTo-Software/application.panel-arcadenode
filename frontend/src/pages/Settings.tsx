@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import { ApiKeysPanel } from '@/components/ApiKeysPanel'
+import { TwoFactorPanel } from '@/components/TwoFactorPanel'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
@@ -16,6 +17,7 @@ interface ProfileForm {
   firstName: string
   lastName: string
   email: string
+  currentPassword: string
 }
 
 interface PasswordForm {
@@ -38,6 +40,7 @@ export default function Settings() {
       firstName: user?.firstName || '',
       lastName: user?.lastName || '',
       email: user?.email || '',
+      currentPassword: '',
     },
   })
 
@@ -46,8 +49,9 @@ export default function Settings() {
   const onProfileSubmit = async (data: ProfileForm) => {
     setIsProfileLoading(true)
     try {
-      await authService.updateProfile(data.firstName, data.lastName, data.email)
-      updateUser(data)
+      await authService.updateProfile(data.firstName, data.lastName, data.email, data.currentPassword || undefined)
+      updateUser({ firstName: data.firstName, lastName: data.lastName, email: data.email })
+      profileForm.setValue('currentPassword', '')
       toast.success(t('Perfil atualizado'))
     } catch (error) {
       toast.error(getErrorMessage(error, t('Não foi possível atualizar o perfil')))
@@ -132,6 +136,15 @@ export default function Settings() {
             />
           </div>
 
+          {profileForm.watch('email') !== user?.email && (
+            <div>
+              <label className="block text-sm font-medium text-gray-300 mb-1">{t('Senha atual')}</label>
+              <input type="password" autoComplete="current-password" aria-label={t('Senha atual para trocar o email')}
+                {...profileForm.register('currentPassword')} className="form-input" />
+              <p className="mt-1 text-xs text-gray-500">{t('Necessária para trocar o email.')}</p>
+            </div>
+          )}
+
           <div>
             <label className="block text-sm font-medium text-gray-300 mb-1">{t('Usuário')}</label>
             <input
@@ -206,6 +219,8 @@ export default function Settings() {
           </button>
         </form>
       </div>
+
+      <TwoFactorPanel />
 
       <ApiKeysPanel kind="personal" />
     </div>

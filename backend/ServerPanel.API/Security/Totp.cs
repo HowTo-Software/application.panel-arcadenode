@@ -10,6 +10,21 @@ public static class Totp
     public const string ProtectionPurpose = "ArcadeNode.Login.Totp.v1";
     private const string Base32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
+    public static string EncodeSecret(ReadOnlySpan<byte> secret)
+    {
+        var result = new StringBuilder((secret.Length * 8 + 4) / 5);
+        var buffer = 0;
+        var bits = 0;
+        foreach (var value in secret)
+        {
+            buffer = (buffer << 8) | value;
+            for (bits += 8; bits >= 5; bits -= 5) result.Append(Base32[(buffer >> (bits - 5)) & 31]);
+            buffer &= (1 << bits) - 1;
+        }
+        if (bits > 0) result.Append(Base32[(buffer << (5 - bits)) & 31]);
+        return result.ToString();
+    }
+
     public static byte[]? DecodeSecret(string? value)
     {
         if (value is null || value.Length > 128) return null;

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useNavigate, Link } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import toast from 'react-hot-toast'
@@ -22,6 +23,8 @@ export default function Login() {
   const navigate = useNavigate()
   const login = useAuthStore((state) => state.login)
   const [isLoading, setIsLoading] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const { data: options } = useQuery({ queryKey: ['auth-options'], queryFn: authService.options, retry: false })
 
   const {
     register,
@@ -37,6 +40,7 @@ export default function Login() {
       toast.success(t('Welcome back!'))
       navigate('/')
     } catch (error) {
+      setFailed(true)
       toast.error(getErrorMessage(error, t('Invalid credentials')))
     } finally {
       setIsLoading(false)
@@ -85,13 +89,14 @@ export default function Login() {
               )}
             </div>
 
-            <details>
+            <details open={failed || undefined}>
               <summary className="cursor-pointer text-sm text-gray-300">{t('Use an authenticator code')}</summary>
               <label htmlFor="login-totp-code" className="mt-2 block text-sm text-gray-300">{t('Six-digit code')}</label>
               <input id="login-totp-code" type="text" inputMode="numeric" autoComplete="one-time-code"
                 maxLength={6} {...register('totpCode', { pattern: { value: /^[0-9]{6}$/, message: t('Enter six digits') } })}
                 className="mt-1 w-full rounded-lg border border-panel-border bg-panel-dark px-4 py-2 text-white" />
               {errors.totpCode && <p role="alert" className="mt-1 text-sm text-red-400">{errors.totpCode.message}</p>}
+              {failed && <p className="mt-1 text-xs text-gray-500">{t('Se a sua conta usa verificação em 2 etapas, informe o código.')}</p>}
             </details>
 
             <button
@@ -102,6 +107,10 @@ export default function Login() {
               {isLoading ? t('Signing in...') : t('Sign In')}
             </button>
           </form>
+
+          {options?.passwordResetByEmail && (
+            <p className="mt-4 text-center text-sm"><Link to="/forgot-password" className="text-primary-400 hover:text-primary-300">{t('Esqueci minha senha')}</Link></p>
+          )}
 
           <p className="mt-4 text-center text-sm text-gray-400">{t('Don\'t have an account?')}{' '}
             <Link to="/register" className="text-primary-400 hover:text-primary-300">{t('Register')}</Link>

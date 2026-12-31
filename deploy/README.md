@@ -102,3 +102,11 @@ Reinicie o painel; depois um SuperAdmin escolhe os servidores em Administração
 ## SFTP
 
 Desligado por padrão; veja as variáveis `SFTP_*` em `.env.example`. No deploy por runner, a mudança no `docker-compose.yml` exige rodar `setup-host.sh panel` de novo no host do painel antes da release. / Off by default; see the `SFTP_*` variables in `.env.example`. With runner deployment, the `docker-compose.yml` change requires running `setup-host.sh panel` again on the panel host before the release.
+
+## Senhas e email / Passwords and email
+
+- Um SuperAdmin cria usuários e gera links de senha em *Usuários e convites*. Isso funciona sem email.
+- "Esqueci minha senha" só aparece com `SMTP_HOST` e `SMTP_FROM` no `.env` (STARTTLS, porta 587; a 465 não é suportada). O link usa `https://PANEL_HOST`.
+- Não há códigos de recuperação da verificação em 2 etapas: quem perde o celular depende de outro SuperAdmin. Mantenha pelo menos dois.
+
+A SuperAdmin creates users and password links, with or without email. "Forgot my password" needs `SMTP_HOST` and `SMTP_FROM` (STARTTLS, port 587). There are no two-factor recovery codes, so keep at least two SuperAdmins.
