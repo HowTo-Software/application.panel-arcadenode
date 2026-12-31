@@ -26,6 +26,7 @@ public sealed class FakeDockerNode(SecurityFixture fixture, X509Certificate2? se
     public readonly ConcurrentQueue<string> Commands = new();
     public readonly ConcurrentQueue<string> Signals = new();
     public bool WrongOwnership;
+    public FakeVolume? Volume;
     public bool RefuseConsoleUpgrade;
     public bool LegacyImage;
     public bool RestoreUnsupported;
@@ -98,7 +99,7 @@ public sealed class FakeDockerNode(SecurityFixture fixture, X509Certificate2? se
                 var contentLength = lines.FirstOrDefault(line => line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
                 var length = contentLength is null ? 0 : int.Parse(contentLength.Split(':')[1].Trim());
                 var upload = path.EndsWith("/files/upload", StringComparison.Ordinal);
-                if (length > (upload ? 1024 * 1024 : 65536)) throw new InvalidOperationException("Synthetic request exceeded its bound");
+                if (length > (upload || (Volume is not null && path.Contains("/files/staged/")) ? 4 * 1024 * 1024 : 65536)) throw new InvalidOperationException("Synthetic request exceeded its bound");
                 if (upload) UploadHeadersReceived?.TrySetResult();
                 if (upload && lines.Any(line => line.Equals("Expect: 100-continue", StringComparison.OrdinalIgnoreCase)))
                 {
@@ -147,7 +148,9 @@ public sealed class FakeDockerNode(SecurityFixture fixture, X509Certificate2? se
                     while (command.Length < 1024) { if (await tls.ReadAsync(one, ct) == 0) break; command.Append((char)one[0]); if (one[0] == 10) break; }
                     Commands.Enqueue(command.ToString()); return;
                 }
-                var (status, response) = Response(path, request[0], body, request[1][path.Length..]);
+                var (status, response) = Volume is { } volume && path.Contains("/files")
+                    ? volume.Handle(path, request[0], bodyBytes, request[1][path.Length..])
+                    : Response(path, request[0], body, request[1][path.Length..]);
                 var payload = response switch
                 {
                     byte[] binary => binary,

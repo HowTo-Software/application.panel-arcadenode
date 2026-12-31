@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.WebUtilities;
 
 namespace ServerPanel.API.Services;
 
-public sealed class NodeFileClient(IConfiguration configuration) : IDisposable
+public sealed partial class NodeFileClient(IConfiguration configuration) : IDisposable
 {
     private const int MaxFileBytes = 8 * 1024 * 1024;
     private readonly ConcurrentDictionary<Guid, Lazy<Connection>> _connections = new();

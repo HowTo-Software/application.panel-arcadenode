@@ -284,6 +284,12 @@ try
     builder.Services.AddSingleton<DockerEnrollment>();
     builder.Services.AddSingleton<IDockerClientFactory, DockerClientFactory>();
     builder.Services.AddSingleton<NodeFileClient>();
+    // SFTP is off unless Sftp:Enabled is set; its host key lives with the data protection keys so restarts keep it.
+    var sftp = builder.Configuration.GetSection("Sftp").Get<ServerPanel.API.Services.Sftp.SftpOptions>() ?? new();
+    if (string.IsNullOrWhiteSpace(sftp.HostKeyPath) && builder.Configuration["Security:DataProtectionKeyDirectory"] is { Length: > 0 } sftpKeys)
+        sftp.HostKeyPath = Path.Combine(sftpKeys, "sftp_host_rsa.pem");
+    builder.Services.AddSingleton(sftp);
+    builder.Services.AddHostedService<ServerPanel.API.Services.Sftp.SftpServer>();
     if (builder.Configuration.GetValue("Backups:Enabled", !builder.Environment.IsEnvironment("Testing")))
         builder.Services.AddHostedService<BackupWorker>();
     builder.Services.AddSingleton<EggRuntimeProfiles>();

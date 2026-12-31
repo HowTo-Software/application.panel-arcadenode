@@ -86,6 +86,8 @@ public static class Runner
             using var admin = fixture.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
             await Login(owner, "owner", Password); await Login(other, "other", Password); await Login(admin, "admin", Password);
 
+            await SftpProbe.RunAsync(fixture, Password, Check);
+
             await Check("Node CPU reservations are shared between provisioning and migration", async () =>
             {
                 var path = $"/api/nodes/{fixture.SecondNodeId}";

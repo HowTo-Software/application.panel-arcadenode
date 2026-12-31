@@ -1273,4 +1273,7 @@ export const en: Record<string, string> = {
   "Conexão segura": "Secure connection",
   "Conexão sem SSL": "Connection without SSL",
   "Nenhum node encontrado.": "No node found.",
+  "Acesso por SFTP (FileZilla)": "SFTP access (FileZilla)",
+  "Sua conta usa verificação em duas etapas, e o SFTP ainda não aceita o código. Use o gerenciador de arquivos.": "Your account uses two-factor authentication, and SFTP does not accept the code yet. Use the file manager.",
+  "A senha é a mesma do painel.": "The password is the same as the panel's.",
 }

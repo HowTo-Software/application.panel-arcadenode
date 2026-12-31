@@ -355,6 +355,57 @@ internal static class NodeProgram
             IOException => Results.StatusCode(StatusCodes.Status422UnprocessableEntity),
             _ => Results.StatusCode(StatusCodes.Status500InternalServerError)
         };
+        // SFTP (served by the panel) reads slices and writes through a staging file. Same client certificate as every route.
+        async Task<IResult> SftpRouteAsync(Guid id, string? sessionId, bool writes, int seconds, HttpContext context,
+            Func<LinuxGameFiles, CancellationToken, Task<IResult>> operation)
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (!context.Request.IsHttps || !IsApproved(context.Connection.ClientCertificate))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (writes && !uploadsEnabled) return Results.StatusCode(StatusCodes.Status405MethodNotAllowed);
+            if (sessionId is not null && (sessionId.Length != 32 || sessionId.AsSpan().IndexOfAnyExcept("0123456789abcdef") >= 0))
+                return Results.BadRequest();
+            using var lease = volumes.Open(id);
+            if (lease is null) return Results.NotFound();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
+            try { return await operation(lease.Volume, timeout.Token); }
+            catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException) { return SessionFailure(error); }
+            catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+            {
+                return Results.StatusCode(StatusCodes.Status504GatewayTimeout);
+            }
+        }
+        const int sftpBlock = 4 * 1024 * 1024;
+        app.MapGet("/v1/servers/{id:guid}/files/stat", (Guid id, string? path, HttpContext context) =>
+            SftpRouteAsync(id, null, false, 10, context, (volume, _) =>
+                Task.FromResult(volume.Stat(path ?? "") is { } entry ? Results.Json(entry) : Results.NotFound())));
+        app.MapGet("/v1/servers/{id:guid}/files/range", (Guid id, string path, long offset, int length, HttpContext context) =>
+            SftpRouteAsync(id, null, false, 30, context, async (volume, token) =>
+            {
+                if (offset < 0 || length is < 1 or > sftpBlock) return Results.BadRequest();
+                await using var file = volume.OpenRead(path);
+                var count = (int)Math.Clamp(file.Length - offset, 0, length);
+                var bytes = new byte[count];
+                if (count > 0) { file.Seek(offset, SeekOrigin.Begin); await file.ReadExactlyAsync(bytes, token); }
+                return Results.Bytes(bytes, "application/octet-stream");
+            }));
+        app.MapPost("/v1/servers/{id:guid}/files/staged/{sessionId}", (Guid id, string sessionId, string path, bool keep, HttpContext context) =>
+            SftpRouteAsync(id, sessionId, true, 300, context, async (volume, token) =>
+                await volume.OpenStagedWriteAsync(path, sessionId, keep, token) ? Results.NoContent() : Results.Conflict()));
+        app.MapPut("/v1/servers/{id:guid}/files/staged/{sessionId}", (Guid id, string sessionId, string path, long offset, HttpContext context) =>
+            SftpRouteAsync(id, sessionId, true, 60, context, async (volume, token) =>
+            {
+                if (context.Request.ContentLength is not { } length) return Results.StatusCode(StatusCodes.Status411LengthRequired);
+                if (length > sftpBlock) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+                var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+                if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = sftpBlock;
+                await volume.WriteStagedAsync(path, sessionId, offset, context.Request.Body, length, token);
+                return Results.NoContent();
+            }));
+        app.MapPost("/v1/servers/{id:guid}/files/staged/{sessionId}/commit", (Guid id, string sessionId, string path, HttpContext context) =>
+            SftpRouteAsync(id, sessionId, true, 60, context, async (volume, token) =>
+                await volume.CommitStagedAsync(path, sessionId, token) ? Results.NoContent() : Results.Conflict()));
         app.MapPost("/v1/servers/{id:guid}/files/upload-sessions/{sessionId}", async (Guid id, string sessionId, string path, long size, HttpContext context) =>
         {
             if (SessionGuard(id, sessionId, context, out var lease) is { } rejected) return rejected;

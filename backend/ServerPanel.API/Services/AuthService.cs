@@ -42,16 +42,27 @@ public class AuthService : IAuthService
         _totpProtector = dataProtection.CreateProtector(Totp.ProtectionPurpose);
     }
 
-    public async Task<AuthResponse?> LoginAsync(LoginRequest request)
+    /// <summary>
+    /// The password check alone, for protocols without a second-factor step (SFTP): same lockout and throttling as the
+    /// web login, no session, and accounts with two-factor authentication are refused.
+    /// </summary>
+    public async Task<User?> VerifyPasswordAsync(string login, string password, string address)
     {
-        if (!PasswordVerifier.IsVerifiablePassword(request.Password)) return null;
-        var user = await _context.Users
-            .FirstOrDefaultAsync(u => u.Username == request.Username || u.Email == request.Username);
+        var user = await CheckPasswordAsync(login, password, address);
+        if (user is null || user.ProtectedTotpSecret is not null) return null;
+        _throttle?.Clear(user.Id, address);
+        return user;
+    }
 
-        var address = _http?.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    private async Task<User?> CheckPasswordAsync(string login, string password, string address)
+    {
+        if (!PasswordVerifier.IsVerifiablePassword(password)) return null;
+        var user = await _context.Users
+            .FirstOrDefaultAsync(u => u.Username == login || u.Email == login);
+
         if (user == null)
         {
-            PasswordVerifier.Verify(request.Password, DecoyHash.Value);
+            PasswordVerifier.Verify(password, DecoyHash.Value);
             return null;
         }
 
@@ -60,18 +71,27 @@ public class AuthService : IAuthService
             !user.IsActive || _throttle?.IsBlocked(user.Id, address) == true;
         if (blocked)
         {
-            PasswordVerifier.Verify(request.Password, DecoyHash.Value);
+            PasswordVerifier.Verify(password, DecoyHash.Value);
             if (user.IsActive)
                 _logger.LogWarning("Login attempt blocked for user {UserId}", user.Id);
             return null;
         }
 
-        if (!PasswordVerifier.Verify(request.Password, user.PasswordHash))
+        if (!PasswordVerifier.Verify(password, user.PasswordHash))
         {
             _throttle?.RecordFailure(user.Id, address);
             await RecordFailedLoginAsync(user.Id);
             return null;
         }
+
+        return user;
+    }
+
+    public async Task<AuthResponse?> LoginAsync(LoginRequest request)
+    {
+        var address = _http?.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var user = await CheckPasswordAsync(request.Username, request.Password, address);
+        if (user is null) return null;
 
         if (user.ProtectedTotpSecret is { } protectedSecret)
         {

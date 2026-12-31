@@ -31,6 +31,7 @@ import { serverService } from '@/services/api'
 import { ServerSchedules } from '@/components/ServerSchedules'
 import { ServerDatabases } from '@/components/ServerDatabases'
 import { ServerActivity } from '@/components/ServerActivity'
+import { SftpAccess } from '@/components/SftpAccess'
 import { ServerLogReport } from '@/components/ServerLogReport'
 import { ServerAssistant } from '@/components/ServerAssistant'
 import { ServerReinstall } from '@/components/ServerReinstall'
@@ -616,6 +617,7 @@ export default function ServerDetail() {
               </div>
             </>
           )}
+          {accessibleTabs.files && tab === 'files' && <SftpAccess serverId={server.id} />}
           {accessibleTabs.files && (tab === 'files' || openedFileServer === server.id) && (
             <div hidden={tab !== 'files'}>
               <Suspense fallback={<p role="status" className="text-sm text-gray-400">{t('Carregando arquivos…')}</p>}>
