@@ -1,0 +1,9 @@
+# Optional overlay for PostgreSQL: docker compose -f docker-compose.yml -f docker-compose.postgres.yml ...
+# SQL Server is the default and does not need this file.
+services:
+  backend:
+    environment:
+      Database__Provider: PostgreSQL
+  migrate:
+    environment:
+      Database__Provider: PostgreSQL
