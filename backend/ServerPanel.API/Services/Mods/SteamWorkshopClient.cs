@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Caching.Memory;
@@ -174,12 +175,12 @@ public sealed partial class SteamWorkshopClient(IHttpClientFactory clients, IMem
     private async Task<WorkshopSearch> PublicSearchAsync(string queryType, string query, int page, string filter, CancellationToken token)
     {
         var sort = queryType switch { "9" => "totaluniquesubscribers", "21" => "lastupdated", "12" => "textsearch", _ => "trend" };
-        var uri = $"https://steamcommunity.com/workshop/browse/?appid={ProjectZomboidAppId}&section=readytouseitems&browsesort={sort}&p={page}";
-        if (sort == "trend") uri += "&days=7";
-        if (query.Length > 0) uri += "&searchtext=" + Uri.EscapeDataString(query);
-        foreach (var tag in filter.Split(',', StringSplitOptions.RemoveEmptyEntries)) uri += "&requiredtags%5B%5D=" + Uri.EscapeDataString(tag);
+        var uri = new StringBuilder($"https://steamcommunity.com/workshop/browse/?appid={ProjectZomboidAppId}&section=readytouseitems&browsesort={sort}&p={page}");
+        if (sort == "trend") uri.Append("&days=7");
+        if (query.Length > 0) uri.Append("&searchtext=").Append(Uri.EscapeDataString(query));
+        foreach (var tag in filter.Split(',', StringSplitOptions.RemoveEmptyEntries)) uri.Append("&requiredtags%5B%5D=").Append(Uri.EscapeDataString(tag));
 
-        var (ids, total) = ParseBrowsePage(await ReadPageAsync(uri, token));
+        var (ids, total) = ParseBrowsePage(await ReadPageAsync(uri.ToString(), token));
         var found = (await DetailsAsync(ids, token)).Where(item => item.AppId == ProjectZomboidAppId && item.FileType != 2)
             .ToDictionary(item => item.WorkshopId);
         var items = ids.Where(found.ContainsKey).Select(id => found[id]).ToArray();
