@@ -62,7 +62,10 @@ public sealed class SftpSubsystem(Stream stream, ISftpFiles files, ILogger logge
             foreach (var handle in _handles.Values.Where(handle => handle.Upload is not null))
             {
                 try { await files.AbortAsync(handle.Path, handle.Upload!, CancellationToken.None); }
-                catch (Exception error) { logger.LogDebug(error, "Could not discard an unfinished SFTP upload."); }
+                catch (OperationCanceledException) { throw; }
+                catch (IOException error) { logger.LogDebug(error, "Could not discard an unfinished SFTP upload."); }
+                catch (UnauthorizedAccessException error) { logger.LogDebug(error, "Could not discard an unfinished SFTP upload."); }
+                catch (InvalidOperationException error) { logger.LogDebug(error, "Could not discard an unfinished SFTP upload."); }
             }
             _handles.Clear();
         }
