@@ -96,8 +96,10 @@ public sealed partial class LinuxGameFiles
             token.ThrowIfCancellationRequested();
             try
             {
-                var stagedPath = Path.Combine(relativePath.Length == 0 ? "." : ValidatePath(relativePath), "..", DataName(sessionId));
                 var targetPath = relativePath.Length == 0 ? "." : ValidatePath(relativePath);
+                var parentPath = Path.GetDirectoryName(targetPath);
+                if (string.IsNullOrEmpty(parentPath)) parentPath = ".";
+                var stagedPath = Path.Combine(parentPath, DataName(sessionId));
                 File.Move(stagedPath, targetPath, overwrite: true);
             }
             catch (IOException)
