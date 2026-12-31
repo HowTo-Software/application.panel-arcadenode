@@ -811,8 +811,17 @@ public sealed partial class LinuxGameFiles : IDisposable
             // An edit keeps the permissions of the file it replaces.
             using var previous = Resolve(directory, name, noFollow: true);
             var info = Describe(previous, StatType | StatMode);
-            if ((info.Mode & FileTypeMask) == RegularFileType &&
-                ChangeModeNative(DescriptorPath(handle), (uint)(info.Mode & PermissionBits)) != 0) throw OpenFailure();
+            if ((info.Mode & FileTypeMask) == RegularFileType)
+            {
+                try
+                {
+                    file.SetUnixFileMode((UnixFileMode)(info.Mode & PermissionBits));
+                }
+                catch
+                {
+                    throw OpenFailure();
+                }
+            }
         }
 
         // A replacement stages a complete inode under a unique name, then renames it within the same directory.
