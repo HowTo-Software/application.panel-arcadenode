@@ -126,7 +126,9 @@ public sealed class SftpServer(SftpOptions options, IServiceScopeFactory scopes,
             await channel.CloseAsync(CancellationToken.None);
         }
         catch (OperationCanceledException) { }
-        catch (Exception error) { logger.LogDebug(error, "SFTP connection ended."); }
+        catch (SocketException error) { logger.LogDebug(error, "SFTP connection ended."); }
+        catch (ObjectDisposedException error) { logger.LogDebug(error, "SFTP connection ended."); }
+        catch (SshConnectionException error) { logger.LogDebug(error, "SFTP connection ended."); }
         finally
         {
             Interlocked.Decrement(ref _connections);
