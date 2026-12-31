@@ -74,7 +74,10 @@ public sealed class SftpServer(SftpOptions options, IServiceScopeFactory scopes,
                 _ = ServeAsync(client, address, key, stoppingToken);
             }
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException)
+        {
+            logger.LogDebug("SFTP listener accept loop canceled.");
+        }
         finally
         {
             listener.Stop();
