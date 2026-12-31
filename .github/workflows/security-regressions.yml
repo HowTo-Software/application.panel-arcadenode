@@ -48,7 +48,8 @@ jobs:
       - name: Check migration snapshot
         run: |
           dotnet tool restore
-          dotnet ef migrations has-pending-model-changes --project backend/ServerPanel.API/ServerPanel.API.csproj
+          dotnet ef migrations has-pending-model-changes --project backend/ServerPanel.API/ServerPanel.API.csproj --context PanelDbContext
+          dotnet ef migrations has-pending-model-changes --project backend/ServerPanel.API/ServerPanel.API.csproj --context PostgresPanelDbContext
       - name: Apply the migration chain and check cross-connection locks on SQL Server
         shell: bash
         run: bash scripts/security-probes/sqlserver-container-smoke.sh

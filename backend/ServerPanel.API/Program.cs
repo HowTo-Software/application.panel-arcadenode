@@ -82,8 +82,9 @@ try
     {
         if (usePostgres)
         {
+            // Npgsql ignores "Trust Server Certificate": only the verifying SSL modes check the server.
             var pg = new Npgsql.NpgsqlConnectionStringBuilder(connection);
-            if (string.Equals(pg.Username, "postgres", StringComparison.OrdinalIgnoreCase) || pg.TrustServerCertificate ||
+            if (string.Equals(pg.Username, "postgres", StringComparison.OrdinalIgnoreCase) ||
                 pg.SslMode is not (Npgsql.SslMode.VerifyCA or Npgsql.SslMode.VerifyFull))
                 throw new InvalidOperationException("Production requires a dedicated PostgreSQL role and verified encrypted database connections (SSL Mode=VerifyFull).");
         }
