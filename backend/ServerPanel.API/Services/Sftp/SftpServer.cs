@@ -103,19 +103,23 @@ public sealed class SftpServer(SftpOptions options, IServiceScopeFactory scopes,
             }
 
             // Subscribed before the channel opens: a client may send its subsystem request right away.
-            var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            session.ChannelOpening += (_, opening) => opening.Channel.Request += (_, e) =>
+            // The stream is created before the request is accepted, so the first packet after it is not lost.
+            var requested = new TaskCompletionSource<SshStream>(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.ChannelOpening += (_, opening) =>
             {
-                e.IsAuthorized = identity is not null && e.RequestType == "subsystem" &&
-                    e.Request.ConvertTo<SubsystemRequest>().Name == "sftp" && requested.TrySetResult();
+                var opened = opening.Channel;
+                opened.Request += (_, e) =>
+                {
+                    e.IsAuthorized = identity is not null && !requested.Task.IsCompleted && e.RequestType == "subsystem" &&
+                        e.Request.ConvertTo<SubsystemRequest>().Name == "sftp" && requested.TrySetResult(new SshStream(opened));
+                };
             };
 
             await session.ConnectAsync(client.GetStream(), lifetime.Token);
             using var channel = await session.AcceptChannelAsync(lifetime.Token);
             if (identity is null) return;
 
-            var stream = new SshStream(channel);
-            await requested.Task.WaitAsync(lifetime.Token);
+            var stream = await requested.Task.WaitAsync(lifetime.Token);
             lifetime.CancelAfter(IdleTime);
             var files = new NodeSftpFiles(scopes, nodes, identity);
             await new SftpSubsystem(new IdleStream(stream, () => lifetime.CancelAfter(IdleTime)), files, logger).RunAsync(lifetime.Token);
