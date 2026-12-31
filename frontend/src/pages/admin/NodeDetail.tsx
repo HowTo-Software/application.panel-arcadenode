@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import clsx from 'clsx'
 import api from '@/lib/httpClient'
+import { listLocations } from '@/lib/locations'
+import { AdminServerTable } from '@/components/AdminServerTable'
 import { nodeService } from '@/services/api'
 import { getErrorMessage } from '@/lib/errorHandler'
 import { usePageTitle } from '@/lib/usePageTitle'
@@ -13,7 +15,7 @@ import { NodeAllocationsCard } from '@/components/NodeAllocationsCard'
 import { NodeHardwareCard } from '@/components/NodeHardwareCard'
 import { NodePublicAddressForm } from '@/components/NodePublicAddressForm'
 import { NodeReservationForm } from '@/components/NodeReservationForm'
-import type { Node, Server } from '@/types'
+import type { Node } from '@/types'
 
 const tabs = ['about', 'settings', 'ports', 'servers'] as const
 type Tab = (typeof tabs)[number]
@@ -51,7 +53,7 @@ export default function NodeDetail() {
       {tab === 'about' && <About node={node} />}
       {tab === 'settings' && <NodeSettings node={node} />}
       {tab === 'ports' && <NodeAllocationsCard nodeId={node.id} bindAddress={node.bindAddress} publicAddress={node.publicAddress} />}
-      {tab === 'servers' && <NodeServers nodeId={node.id} />}
+      {tab === 'servers' && <AdminServerTable nodeId={node.id} />}
     </div>
   )
 }
@@ -113,6 +115,13 @@ function NodeSettings({ node }: { node: Node }) {
     onSuccess: () => { toast.success(t('Nó excluído')); void client.invalidateQueries({ queryKey: ['nodes'], exact: true }); navigate('/admin/nodes') },
     onError: (error) => { setConfirmDelete(false); toast.error(getErrorMessage(error, t('Não foi possível excluir o nó'))) },
   })
+  const locations = useQuery({ queryKey: ['locations'], queryFn: listLocations })
+  const location = locations.data?.find((item) => item.nodeIds.includes(node.id))?.id ?? ''
+  const move = useMutation({
+    mutationFn: async (locationId: string) => { await api.put(`/admin/locations/nodes/${node.id}`, { locationId: locationId || null }) },
+    onSuccess: () => { toast.success(t('Node atualizado')); void client.invalidateQueries({ queryKey: ['locations'] }) },
+    onError: (error) => toast.error(getErrorMessage(error, t('Não foi possível salvar o node'))),
+  })
   function submit(event: FormEvent) { event.preventDefault(); if (name.trim()) save.mutate({ name: name.trim(), description: description.trim() }) }
   const card = 'rounded-xl border border-panel-border bg-panel-card p-4'
   const title = 'mb-3 text-sm font-semibold text-white'
@@ -125,6 +134,12 @@ function NodeSettings({ node }: { node: Node }) {
         </label>
         <label className="block text-xs text-gray-400">{t('Descrição')}
           <textarea className="form-input w-full" rows={2} maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} />
+        </label>
+        <label className="block text-xs text-gray-400">{t('Localização')}
+          <select className="form-input w-full" value={location} disabled={move.isPending || !locations.data} onChange={(event) => move.mutate(event.target.value)}>
+            <option value="">{t('Sem localização')}</option>
+            {locations.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
         </label>
         <button className="button button-secondary" disabled={!name.trim() || save.isPending}>{t('Salvar')}</button>
       </form>
@@ -151,28 +166,5 @@ function NodeSettings({ node }: { node: Node }) {
           pending={remove.isPending} confirmLabel={t('Excluir nó')} requireText={node.name} onCancel={() => setConfirmDelete(false)} onConfirm={() => remove.mutate()} />
       </section>
     </div>
-  )
-}
-
-function NodeServers({ nodeId }: { nodeId: string }) {
-  const { t } = useI18n()
-  // The list is paged; 200 is the API's largest page.
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['servers', 'by-node', nodeId],
-    queryFn: async () => (await api.get<Server[]>('/servers', { params: { pageSize: 200 } })).data.filter((server) => server.nodeId === nodeId),
-  })
-  if (isLoading) return <p role="status">{t('Carregando…')}</p>
-  if (isError) return <p role="alert" className="text-red-400">{t('Não foi possível carregar os servidores.')}</p>
-  if (!data?.length) return <p className="text-sm text-gray-400">{t('Nenhum servidor neste node.')}</p>
-  return (
-    <ul className="divide-y divide-panel-border rounded-xl border border-panel-border bg-panel-card text-sm">
-      {data.map((server) => (
-        <li key={server.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
-          <Link className="text-blue-300 hover:underline" to={`/servers/${server.id}`}>{server.name}</Link>
-          <span className="text-gray-400">{server.ownerUsername}</span>
-          <span className="font-mono text-gray-300">{server.port}</span>
-        </li>
-      ))}
-    </ul>
   )
 }

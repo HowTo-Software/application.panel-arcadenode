@@ -65,6 +65,10 @@ public class Node
 
     public DateTime? LastCheckedAt { get; set; }
 
+    public Guid? LocationId { get; set; }
+
+    public Location? Location { get; set; }
+
     // Navigation
     public ICollection<GameServer> Servers { get; set; } = new List<GameServer>();
     public ICollection<Allocation> Allocations { get; set; } = new List<Allocation>();

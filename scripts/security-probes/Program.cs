@@ -88,6 +88,30 @@ public static class Runner
 
             await SftpProbe.RunAsync(fixture, Password, Check);
 
+            await Check("Locations and the all-servers list are for administrators only", async () =>
+            {
+                using var refusedList = await owner.GetAsync("/api/admin/servers");
+                using var refusedCreate = await owner.PostAsJsonAsync("/api/admin/locations", new { name = "Nope" });
+                using var unsigned = await anonymous.GetAsync("/api/admin/locations");
+                Assert(refusedList.StatusCode == HttpStatusCode.Forbidden && refusedCreate.StatusCode == HttpStatusCode.Forbidden &&
+                    unsigned.StatusCode == HttpStatusCode.Unauthorized, "A non-administrator reached an administration route");
+                var found = await admin.GetFromJsonAsync<JsonElement>("/api/admin/servers?search=AUDIT001");
+                Assert(found.EnumerateArray().Single().GetProperty("id").GetGuid() == fixture.ServerId, "The server search failed");
+                var onNode = await admin.GetFromJsonAsync<JsonElement>($"/api/admin/servers?nodeId={fixture.SecondNodeId}");
+                Assert(onNode.EnumerateArray().Single().GetProperty("id").GetGuid() == fixture.SecondServerId, "The node filter failed");
+
+                using var created = await admin.PostAsJsonAsync("/api/admin/locations", new { name = "Audit location" });
+                var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+                using var duplicate = await admin.PostAsJsonAsync("/api/admin/locations", new { name = "Audit location" });
+                using var assigned = await admin.PutAsJsonAsync($"/api/admin/locations/nodes/{fixture.NodeId}", new { locationId = id });
+                using var inUse = await admin.DeleteAsync($"/api/admin/locations/{id}");
+                using var cleared = await admin.PutAsJsonAsync($"/api/admin/locations/nodes/{fixture.NodeId}", new { locationId = (Guid?)null });
+                using var deleted = await admin.DeleteAsync($"/api/admin/locations/{id}");
+                Assert(created.StatusCode == HttpStatusCode.Created && duplicate.StatusCode == HttpStatusCode.Conflict &&
+                    assigned.IsSuccessStatusCode && inUse.StatusCode == HttpStatusCode.Conflict &&
+                    cleared.IsSuccessStatusCode && deleted.IsSuccessStatusCode, "Location rules were not applied");
+            });
+
             await Check("Node CPU reservations are shared between provisioning and migration", async () =>
             {
                 var path = $"/api/nodes/{fixture.SecondNodeId}";

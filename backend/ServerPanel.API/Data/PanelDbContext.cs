@@ -18,6 +18,7 @@ public class PanelDbContext : DbContext
     public DbSet<GameServer> Servers { get; set; }
     public DbSet<ServerMember> ServerMembers { get; set; }
     public DbSet<Node> Nodes { get; set; }
+    public DbSet<Location> Locations { get; set; }
     public DbSet<Egg> Eggs { get; set; }
     public DbSet<Nest> Nests { get; set; }
     public DbSet<Allocation> Allocations { get; set; }
@@ -87,7 +88,10 @@ public class PanelDbContext : DbContext
         {
             entity.HasIndex(e => e.Fqdn).IsUnique();
             entity.HasIndex(e => e.DockerEndpoint).IsUnique();
+            entity.HasOne(e => e.Location).WithMany().HasForeignKey(e => e.LocationId).OnDelete(DeleteBehavior.Restrict);
         });
+
+        modelBuilder.Entity<Location>().HasIndex(e => e.Name).IsUnique();
 
         // Allocation configuration
         modelBuilder.Entity<Allocation>(entity =>

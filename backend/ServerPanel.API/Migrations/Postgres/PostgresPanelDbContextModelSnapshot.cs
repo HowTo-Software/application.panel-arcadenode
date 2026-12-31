@@ -619,6 +619,33 @@ namespace ServerPanel.API.Migrations.Postgres
                     b.ToTable("InviteCodes");
                 });
 
+            modelBuilder.Entity("ServerPanel.API.Models.Location", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("Locations");
+                });
+
             modelBuilder.Entity("ServerPanel.API.Models.Nest", b =>
                 {
                     b.Property<Guid>("Id")
@@ -706,6 +733,9 @@ namespace ServerPanel.API.Migrations.Postgres
                     b.Property<DateTime?>("LastCheckedAt")
                         .HasColumnType("timestamp without time zone");
 
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("MemoryOverallocate")
                         .HasColumnType("integer");
 
@@ -747,6 +777,8 @@ namespace ServerPanel.API.Migrations.Postgres
 
                     b.HasIndex("Fqdn")
                         .IsUnique();
+
+                    b.HasIndex("LocationId");
 
                     b.ToTable("Nodes");
                 });
@@ -1234,6 +1266,16 @@ namespace ServerPanel.API.Migrations.Postgres
                         .IsRequired();
 
                     b.Navigation("CreatedByUser");
+                });
+
+            modelBuilder.Entity("ServerPanel.API.Models.Node", b =>
+                {
+                    b.HasOne("ServerPanel.API.Models.Location", "Location")
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Location");
                 });
 
             modelBuilder.Entity("ServerPanel.API.Models.ProvisioningRecord", b =>

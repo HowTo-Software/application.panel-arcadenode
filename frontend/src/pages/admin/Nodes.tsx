@@ -22,6 +22,7 @@ import {
 } from '@heroicons/react/24/outline'
 import clsx from 'clsx'
 import { usePageTitle } from '@/lib/usePageTitle'
+import { listLocations } from '@/lib/locations'
 
 import { useI18n, getLocale } from '@/i18n'
 export default function Nodes() {
@@ -30,6 +31,7 @@ export default function Nodes() {
   const queryClient = useQueryClient()
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [search, setSearch] = useState('')
+  const locations = useQuery({ queryKey: ['locations'], queryFn: listLocations })
   const [testingConnection, setTestingConnection] = useState(false)
   const [connectionResult, setConnectionResult] =
     useState<NodeConnectionTestResult | null>(null)
@@ -161,6 +163,7 @@ export default function Nodes() {
                 <tr className="border-b border-panel-border">
                   <th className="w-12 px-4 py-2"><span className="sr-only">{t('Status')}</span></th>
                   <th className="px-2 py-2">{t('Nome')}</th>
+                  <th className="px-2 py-2">{t('Localização')}</th>
                   <th className="px-2 py-2">{t('Endereço')}</th>
                   <th className="px-2 py-2">{t('Memória')}</th>
                   <th className="px-2 py-2">{t('Disco')}</th>
@@ -176,6 +179,7 @@ export default function Nodes() {
                       <HeartIcon className={clsx('h-4 w-4', node.isOnline ? 'fill-green-500 text-green-500' : 'text-red-500')} aria-label={node.isOnline ? t('Online') : t('Offline')} />
                     </td>
                     <td className="px-2 py-2.5"><Link className="font-medium text-blue-300 hover:underline" to={`/admin/nodes/${node.id}`}>{node.name}</Link></td>
+                    <td className="px-2 py-2.5 text-gray-300">{locations.data?.find((item) => item.nodeIds.includes(node.id))?.name ?? '—'}</td>
                     <td className="px-2 py-2.5 text-gray-300">{node.fqdn}</td>
                     <td className="px-2 py-2.5 text-gray-300">{node.totalMemory || '∞'} MB</td>
                     <td className="px-2 py-2.5 text-gray-300">{node.totalDisk || '∞'} MB</td>
