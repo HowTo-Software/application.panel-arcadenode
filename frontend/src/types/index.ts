@@ -8,6 +8,7 @@ export interface User {
   isActive: boolean
   createdAt: string
   lastLoginAt: string | null
+  twoFactorEnabled?: boolean
 }
 
 export interface AuthResponse {

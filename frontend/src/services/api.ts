@@ -69,8 +69,39 @@ export const authService = {
     return data
   },
 
-  updateProfile: async (firstName?: string, lastName?: string, email?: string) => {
-    await api.put('/auth/me', { firstName, lastName, email })
+  updateProfile: async (firstName?: string, lastName?: string, email?: string, currentPassword?: string) => {
+    await api.put('/auth/me', { firstName, lastName, email, currentPassword })
+  },
+
+  options: async (): Promise<{ passwordResetByEmail: boolean }> => {
+    const { data } = await api.get<{ passwordResetByEmail: boolean }>('/auth/options')
+    return data
+  },
+
+  forgotPassword: async (email: string) => {
+    await api.post('/auth/forgot-password', { email })
+  },
+
+  resetPassword: async (token: string, password: string) => {
+    await api.post('/auth/reset-password', { token, password })
+  },
+
+  twoFactorEnabled: async (): Promise<boolean> => {
+    const { data } = await api.get<{ enabled: boolean }>('/auth/two-factor')
+    return data.enabled
+  },
+
+  setupTwoFactor: async (password: string) => {
+    const { data } = await api.post<{ secret: string; uri: string; setupToken: string }>('/auth/two-factor/setup', { password })
+    return data
+  },
+
+  enableTwoFactor: async (setupToken: string, code: string) => {
+    await api.post('/auth/two-factor/enable', { setupToken, code })
+  },
+
+  disableTwoFactor: async (password: string, code: string) => {
+    await api.post('/auth/two-factor/disable', { password, code })
   },
 
   changePassword: async (currentPassword: string, newPassword: string) => {
@@ -334,6 +365,24 @@ export const adminService = {
   getAllUsers: async (): Promise<User[]> => {
     const { data } = await api.get<User[]>('/admin/users')
     return data
+  },
+
+  createUser: async (user: { username: string; email: string; firstName: string; lastName: string; role: User['role'] }) => {
+    const { data } = await api.post<{ userId: string; token: string; expiresAt: string }>('/admin/users', user)
+    return data
+  },
+
+  updateUser: async (id: string, user: { email: string; firstName: string; lastName: string; role: User['role']; isActive: boolean }) => {
+    await api.put(`/admin/users/${id}`, user)
+  },
+
+  createPasswordLink: async (id: string) => {
+    const { data } = await api.post<{ userId: string; token: string; expiresAt: string }>(`/admin/users/${id}/password-link`)
+    return data
+  },
+
+  removeTwoFactor: async (id: string) => {
+    await api.delete(`/admin/users/${id}/two-factor`)
   },
 
   deleteUser: async (id: string): Promise<void> => {

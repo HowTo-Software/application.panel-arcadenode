@@ -57,6 +57,8 @@ public sealed class SecurityFixture : WebApplicationFactory<global::Program>
         };
     }
 
+    public CapturedMail Mail { get; } = new();
+
     public SecurityFixture()
     {
         using var key = RSA.Create(2048);
@@ -120,12 +122,16 @@ public sealed class SecurityFixture : WebApplicationFactory<global::Program>
         builder.UseSetting("LocalAssistant:Endpoint", "http://local-assistant.invalid");
         builder.UseSetting("LocalAssistant:Model", "synthetic-local:latest");
         builder.UseSetting("LocalAssistant:MaxOutputTokens", "64");
+        builder.UseSetting("Email:Host", "smtp.invalid");
+        builder.UseSetting("Email:From", "panel@example.test");
+        builder.UseSetting("Email:PanelUrl", "https://panel.example.test");
         builder.ConfigureServices(services =>
         {
             services.AddHttpClient("LocalAssistant").ConfigurePrimaryHttpMessageHandler(() => new AssistantHandler(this));
             services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(
                 new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
             services.AddSingleton<IStartupFilter>(new RequestTracker(this));
+            services.AddSingleton<ServerPanel.API.Services.IMailTransport>(Mail);
             services.RemoveAll<DbContextOptions<PanelDbContext>>();
             services.RemoveAll<IDbContextOptionsConfiguration<PanelDbContext>>();
             services.RemoveAll<PanelDbContext>();

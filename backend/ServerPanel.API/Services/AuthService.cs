@@ -331,6 +331,7 @@ public class AuthService : IAuthService
         user.Role,
         user.IsActive,
         user.CreatedAt,
-        user.LastLoginAt
+        user.LastLoginAt,
+        user.ProtectedTotpSecret is not null
     );
 }

@@ -245,6 +245,8 @@ function readPreview(path: string, directory?: string): unknown {
     importedAt: '2026-11-24T00:00:00Z', sha256: '0'.repeat(64), cartridgeId: 'minecraft-java',
   }]
   if (path === '/auth/me') return user
+  if (path === '/auth/options') return { passwordResetByEmail: true }
+  if (path === '/auth/two-factor') return { enabled: false }
   if (path === '/admin/dashboard') return dashboard
   if (path === '/admin/users') return [user]
   if (path === '/servers') return servers

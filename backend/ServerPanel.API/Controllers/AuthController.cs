@@ -87,12 +87,18 @@ public class AuthController : ControllerBase
     /// </summary>
     [HttpPut("me")]
     [Authorize]
+    [EnableRateLimiting("sensitive")]
     [ProducesResponseType(200)]
     [ProducesResponseType(400)]
-    public async Task<IActionResult> UpdateProfile([FromBody] UpdateProfileRequest request)
+    public async Task<IActionResult> UpdateProfile([FromBody] UpdateProfileRequest request, [FromServices] AccountAccess access,
+        CancellationToken token)
     {
         var userId = GetUserId();
         if (userId == null) return Unauthorized();
+
+        if (!string.IsNullOrEmpty(request.Email) && (await _authService.GetUserByIdAsync(userId.Value))?.Email != request.Email &&
+            !await access.HasPasswordAsync(userId.Value, request.CurrentPassword, token))
+            return BadRequest(new { message = "Enter your current password to change the email." });
 
         var success = await _authService.UpdateUserAsync(userId.Value, request.FirstName, request.LastName, request.Email);
         if (!success)

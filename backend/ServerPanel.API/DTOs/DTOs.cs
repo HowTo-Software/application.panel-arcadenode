@@ -35,7 +35,8 @@ public record UserDto(
     UserRole Role,
     bool IsActive,
     DateTime CreatedAt,
-    DateTime? LastLoginAt
+    DateTime? LastLoginAt,
+    bool TwoFactorEnabled = false
 );
 
 // Server DTOs

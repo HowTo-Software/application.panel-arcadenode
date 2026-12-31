@@ -321,6 +321,11 @@ try
         builder.Services.AddHostedService<ServerRuntimeMonitor>();
     builder.Services.AddScoped<IDockerService, DockerService>();
     builder.Services.AddScoped<ServerOperationGate>();
+    builder.Services.AddScoped<AccountAccess>();
+    builder.Services.AddSingleton(builder.Configuration.GetSection("Email").Get<EmailOptions>() ?? new EmailOptions());
+    builder.Services.AddSingleton<IMailTransport, SmtpMailTransport>();
+    builder.Services.AddSingleton<PasswordResetMailer>();
+    builder.Services.AddHostedService(services => services.GetRequiredService<PasswordResetMailer>());
     builder.Services.AddScoped<ServerAccess>();
     builder.Services.AddSingleton<IGameTemplateService, GameTemplateService>();
 
