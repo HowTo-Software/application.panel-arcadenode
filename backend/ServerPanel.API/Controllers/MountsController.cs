@@ -69,7 +69,7 @@ public sealed class MountsController(PanelDbContext db, DockerEnrollment enrollm
         catch
         {
             try { await docker.RollbackRecreateAsync(server, container); }
-            catch (Exception error) { logger.LogError(error, "Could not restore the previous container of server {ServerId} after a failed save.", serverId); }
+            catch (InvalidOperationException error) { logger.LogError(error, "Could not restore the previous container of server {ServerId} after a failed save.", serverId); }
             throw;
         }
         await docker.CommitRecreateAsync(server);
