@@ -99,7 +99,8 @@ public sealed partial class LinuxGameFiles
                 var targetPath = relativePath.Length == 0 ? "." : ValidatePath(relativePath);
                 var parentPath = Path.GetDirectoryName(targetPath);
                 if (string.IsNullOrEmpty(parentPath)) parentPath = ".";
-                var stagedPath = Path.Combine(parentPath, DataName(sessionId));
+                var stagedName = Path.GetFileName(DataName(sessionId));
+                var stagedPath = Path.Combine(parentPath, stagedName);
                 File.Move(stagedPath, targetPath, overwrite: true);
             }
             catch (IOException)
