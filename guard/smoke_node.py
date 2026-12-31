@@ -59,6 +59,7 @@ try:
     expect(list(service.blocks) == ["9.9.9.9"], "only the loud source was blocked")
     expect(not arrives("9.9.9.9"), "blocked packets do not reach the game")
     expect(arrives("1.1.1.1"), "the normal player still gets through")
+    expect(service.detector.incident is not None and service.status["pps"] >= 500, "a blocked flood still counts as ongoing")
     expect(not service.block("1.1.1.1", 60)[0], "an allowed address cannot be blocked")
     config["mode"] = "observe"
     service.unblock("9.9.9.9")

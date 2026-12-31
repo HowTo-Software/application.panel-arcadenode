@@ -91,6 +91,25 @@ class GuardTests(unittest.TestCase):
         service.tick(75, sample(200_000, {}), sample(200_000, {}), 5)
         self.assertEqual([e["type"] for e in service.events], ["start", "end"])
 
+    def test_attacker_stays_listed_until_after_the_incident_ends(self):
+        service = make(mode="enforce")
+        service.tick(5, sample(0, {}), sample(100_000, {SOURCE: 100_000}), 5)
+        service.tick(10, sample(100_000, {SOURCE: 100_000}), sample(200_000, {SOURCE: 200_000}), 5)
+        self.assertTrue(service.events[-1]["sources"][0]["blocked"])
+        service.tick(80, sample(200_000, {}), sample(200_000, {OTHER: 100}), 5)
+        end = service.events[-1]
+        self.assertEqual(end["type"], "end")
+        self.assertEqual((end["sources"][0]["ip"], end["sources"][0]["pps"]), (SOURCE, 20000))
+
+    def test_a_failed_sample_does_not_stop_the_service(self):
+        class Broken(FakeFirewall):
+            def read(self):
+                raise OSError("nft")
+
+        service = make()
+        service.firewall = Broken()
+        self.assertEqual(service.step("before", 1), ("before", 1))
+
     def test_commands_run_once_and_blocks_survive_a_restart(self):
         service = make(max_blocks=1)
         service.run_command({"id": "a", "action": "block", "ip": SOURCE, "ttl": 10 ** 9})

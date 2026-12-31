@@ -17,7 +17,6 @@ import socket
 import subprocess
 import threading
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -157,14 +156,15 @@ def ruleset(ports):
 delete table inet {TABLE}
 table inet {TABLE} {{
     set blocked {{ type ipv4_addr; flags timeout; }}
-    set seen {{ type ipv4_addr . inet_service; size 65535; flags dynamic,timeout; timeout 30s; }}
+    set seen {{ type ipv4_addr . inet_service; size 16384; flags dynamic,timeout; timeout 30s; }}
     counter game_udp {{ }}
     counter dropped {{ }}
     chain ingress {{
         type filter hook prerouting priority -300; policy accept;
-        ip saddr @blocked counter name dropped drop
         udp dport {{ {elements} }} counter name game_udp
         meta nfproto ipv4 udp dport {{ {elements} }} update @seen {{ ip saddr . udp dport counter }}
+        # After counting, so that a blocked flood still shows as ongoing.
+        ip saddr @blocked counter name dropped drop
     }}
 }}
 """
@@ -242,11 +242,18 @@ class Detector:
         if noisy and (self.incident or self.loud >= 2):
             new = self.incident is None
             if new:
-                self.incident = {"id": secrets.token_hex(6), "started": int(now), "peak_pps": 0, "peak_mbps": 0, "sent": 0}
+                self.incident = {"id": secrets.token_hex(6), "started": int(now), "peak_pps": 0, "peak_mbps": 0, "sent": 0, "top": {}}
             state = self.incident
             state["last"] = now
             state["peak_pps"] = max(state["peak_pps"], round(pps))
             state["peak_mbps"] = max(state["peak_mbps"], round(mbps, 1))
+            # Peaks are kept for the whole incident: the last sample usually holds only players.
+            top = state["top"]
+            for ip, rate, port in sources[:100]:
+                if rate > top.get(ip, (0, 0))[0]:
+                    top[ip] = (rate, port)
+            if len(top) > 100:
+                state["top"] = dict(sorted(top.items(), key=lambda item: -item[1][0])[:100])
             if new or now - state["sent"] >= self.repeat:
                 state["sent"] = now
                 return self._event("start" if new else "update", pps, mbps, sources)
@@ -263,7 +270,8 @@ class Detector:
             "pps": round(pps), "mbps": round(mbps, 1),
             "peak_pps": state["peak_pps"], "peak_mbps": state["peak_mbps"],
             "source_count": len(sources),
-            "sources": [{"ip": ip, "pps": round(rate), "port": port} for ip, rate, port in sources[:15]],
+            "sources": [{"ip": ip, "pps": round(rate), "port": port} for ip, (rate, port)
+                        in sorted(state["top"].items(), key=lambda item: -item[1][0])[:15]],
         }
 
 
@@ -357,8 +365,11 @@ class Guard:
                     if ip not in self.blocks and self.block(ip, self.config["block_seconds"])[0]:
                         log.warning("Blocked %s automatically.", ip)
         if event:
+            for source in event["sources"]:
+                source["blocked"] = source["ip"] in self.blocks
             log.warning("Incident %s %s: %s pps, %s Mbit/s, %s sources", event["incident"], event["type"],
                         event["pps"], event["mbps"], event["source_count"])
+            log.warning("Loudest sources: %s", ", ".join(f"{s['ip']} {s['pps']}p/s :{s['port']}" for s in event["sources"][:5]))
             self.events.append(event)
 
     def report(self):
@@ -378,8 +389,8 @@ class Guard:
         while True:
             try:
                 self.report()
-            except (OSError, ValueError, KeyError, urllib.error.URLError) as error:
-                log.warning("Could not reach the bot: %s", error)
+            except Exception as error:  # this thread must survive anything the network does
+                log.warning("Could not reach the bot: %s: %s", type(error).__name__, error)
             time.sleep(self.config["interval"])
 
     def run(self):
@@ -390,9 +401,17 @@ class Guard:
         log.info("Watching UDP game ports in %s mode.", self.config["mode"])
         while True:
             time.sleep(self.config["interval"])
+            before, then = self.step(before, then)
+
+    def step(self, before, then):
+        """One sample. A failure is logged and skipped, so the open incident and queued events survive."""
+        try:
             after, now = self.firewall.read(), time.monotonic()
             self.tick(time.time(), before, after, now - then)
-            before, then = after, now
+        except Exception:
+            log.exception("Sample failed")
+            return before, then
+        return after, now
 
 
 def main():
