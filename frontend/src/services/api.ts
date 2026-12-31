@@ -87,6 +87,11 @@ export const serverService = {
     await api.put(`/servers/${id}/members/${userId}`, { permissions, operation })
   },
 
+  /** Adds the account typed exactly by username, email or ID. */
+  addMember: async (id: string, identifier: string, permissions: string[]): Promise<void> => {
+    await api.post(`/servers/${id}/members`, { identifier, permissions })
+  },
+
   removeMember: async (id: string, userId: string): Promise<void> => {
     await api.delete(`/servers/${id}/members/${userId}`)
   },
@@ -149,7 +154,7 @@ export const serverService = {
 
   listFiles: async (id: string, path: string, signal: AbortSignal, cursor: string | null, filter: string) => {
     const { data } = await api.get<{
-      entries: { name: string; isDirectory: boolean; mode?: string | null }[]
+      entries: { name: string; isDirectory: boolean; mode?: string | null; size?: number | null; modified?: string | null }[]
       truncated: boolean
       nextCursor?: string | null
     }>(
@@ -270,23 +275,23 @@ export const nodeService = {
     return data
   },
 
-  createAllocations: async (
-    nodeId: string,
-    ipAddress: string,
-    startPort: number,
-    endPort?: number,
-    alias?: string
-  ) => {
-    await api.post(`/nodes/${nodeId}/allocations`, {
-      ipAddress,
-      startPort,
-      endPort,
-      alias,
-    })
+  /** Adds the ports of a range (up to 1000) on the node's own address; `alias` is the IP or domain players see. */
+  createAllocations: async (nodeId: string, startPort: number, endPort?: number, alias?: string) => {
+    await api.post(`/nodes/${nodeId}/allocations`, { startPort, endPort, alias: alias || undefined })
+  },
+
+  updateAllocationAlias: async (allocationId: string, alias: string) => {
+    await api.put(`/nodes/allocations/${allocationId}`, { alias })
   },
 
   deleteAllocation: async (allocationId: string) => {
     await api.delete(`/nodes/allocations/${allocationId}`)
+  },
+
+  /** Removes the free ports of a range; ports in use are kept. Returns how many were removed. */
+  deleteFreeAllocations: async (nodeId: string, start: number, end: number): Promise<number> => {
+    const { data } = await api.delete<{ removed: number }>(`/nodes/${nodeId}/allocations`, { params: { start, end } })
+    return data.removed
   },
 
   testConnection: async (dockerEndpoint: string): Promise<NodeConnectionTestResult> => {

@@ -29,8 +29,8 @@ namespace ServerPanel.API.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Alias")
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
+                        .HasMaxLength(253)
+                        .HasColumnType("nvarchar(253)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
@@ -536,6 +536,10 @@ namespace ServerPanel.API.Migrations
                     b.Property<DateTime?>("MigrationVolumeVerifiedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("Mounts")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -616,6 +620,33 @@ namespace ServerPanel.API.Migrations
                     b.HasIndex("CreatedByUserId");
 
                     b.ToTable("InviteCodes");
+                });
+
+            modelBuilder.Entity("ServerPanel.API.Models.Location", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("Locations");
                 });
 
             modelBuilder.Entity("ServerPanel.API.Models.Nest", b =>
@@ -705,6 +736,9 @@ namespace ServerPanel.API.Migrations
                     b.Property<DateTime?>("LastCheckedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("MemoryOverallocate")
                         .HasColumnType("int");
 
@@ -712,6 +746,10 @@ namespace ServerPanel.API.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("PublicAddress")
+                        .HasMaxLength(253)
+                        .HasColumnType("nvarchar(253)");
 
                     b.Property<Guid>("ReservationVersion")
                         .IsConcurrencyToken()
@@ -742,6 +780,8 @@ namespace ServerPanel.API.Migrations
 
                     b.HasIndex("Fqdn")
                         .IsUnique();
+
+                    b.HasIndex("LocationId");
 
                     b.ToTable("Nodes");
                 });
@@ -1229,6 +1269,16 @@ namespace ServerPanel.API.Migrations
                         .IsRequired();
 
                     b.Navigation("CreatedByUser");
+                });
+
+            modelBuilder.Entity("ServerPanel.API.Models.Node", b =>
+                {
+                    b.HasOne("ServerPanel.API.Models.Location", "Location")
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Location");
                 });
 
             modelBuilder.Entity("ServerPanel.API.Models.ProvisioningRecord", b =>

@@ -1,4 +1,7 @@
 using System.Data;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using ServerPanel.API.Data;
@@ -6,7 +9,7 @@ using ServerPanel.API.Diagnostics;
 
 namespace ServerPanel.API.Security;
 
-// Coordinates writes across API replicas in SQL Server. No business changes are
+// Coordinates writes across API replicas in SQL Server (application locks) or PostgreSQL (advisory locks). No business changes are
 // saved inside this transaction; disposing it releases the application lock.
 public sealed class ServerOperationGate(PanelDbContext db, IWebHostEnvironment environment, ILogger<ServerOperationGate> logger)
 {
@@ -31,11 +34,40 @@ public sealed class ServerOperationGate(PanelDbContext db, IWebHostEnvironment e
     public Task<IAsyncDisposable> AcquireMemberManagementAsync(Guid serverId, CancellationToken token) =>
         DiagnosticLog.RunAsync(logger, DiagnosticPoints.ServerLock, () => AcquireCoreAsync($"arcadenode.server.members.{serverId:N}", TestMemberLocks, token), serverId);
 
+    /// <summary>
+    /// A transaction-scoped advisory lock: released when the transaction ends, like the SQL Server application lock. The key is
+    /// the first 64 bits of the resource name's SHA-256. Waits up to five seconds, polling, then gives up.
+    /// </summary>
+    private async Task<IAsyncDisposable> AcquirePostgresAsync(string resourceName, CancellationToken token)
+    {
+        var transaction = await db.Database.BeginTransactionAsync(token);
+        try
+        {
+            var key = BitConverter.ToInt64(SHA256.HashData(Encoding.UTF8.GetBytes(resourceName)), 0);
+            var waited = Stopwatch.StartNew();
+            while (true)
+            {
+                await using var command = db.Database.GetDbConnection().CreateCommand();
+                command.Transaction = transaction.GetDbTransaction();
+                command.CommandTimeout = 10;
+                command.CommandText = "SELECT pg_try_advisory_xact_lock(@key)";
+                var parameter = command.CreateParameter(); parameter.ParameterName = "@key";
+                parameter.DbType = DbType.Int64; parameter.Value = key;
+                command.Parameters.Add(parameter);
+                if (await command.ExecuteScalarAsync(token) is true) return new Lease(transaction.DisposeAsync);
+                if (waited.ElapsedMilliseconds >= 5000) throw new InvalidOperationException("Another server operation is still running.");
+                await Task.Delay(50, token);
+            }
+        }
+        catch { await transaction.DisposeAsync(); throw; }
+    }
+
     private async Task<IAsyncDisposable> AcquireCoreAsync(string resourceName, SemaphoreSlim[] testLocks, CancellationToken token)
     {
+        if (db.Database.IsNpgsql()) return await AcquirePostgresAsync(resourceName, token);
         if (!db.Database.IsSqlServer())
         {
-            if (!environment.IsEnvironment("Testing")) throw new InvalidOperationException("Server operation locking requires SQL Server.");
+            if (!environment.IsEnvironment("Testing")) throw new InvalidOperationException("Server operation locking requires SQL Server or PostgreSQL.");
             var gate = testLocks[(uint)StringComparer.Ordinal.GetHashCode(resourceName) % (uint)testLocks.Length];
             if (!await gate.WaitAsync(TimeSpan.FromSeconds(5), token)) throw new InvalidOperationException("Another server operation is still running.");
             return new Lease(() => { gate.Release(); return ValueTask.CompletedTask; });

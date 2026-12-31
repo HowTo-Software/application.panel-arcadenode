@@ -229,7 +229,7 @@ function readMods(path: string): unknown {
   if (path.endsWith('/mods/workshop/collection'))
     return { collectionId: '1', name: 'Coleção de demonstração', total: 4, items: demoWorkshopItems, unavailableIds: ['999'] }
   return {
-    supported: true, game: 'project_zomboid', configFound: true, searchEnabled: true, status: 'Stopped', canEdit: true,
+    supported: true, game: 'project_zomboid', configFound: true, status: 'Stopped', canEdit: true,
     workshopIds: ['2200148440', '2392709985'], modIds: ['tsarslib', 'Brita'], revision: 'a'.repeat(64),
   }
 }

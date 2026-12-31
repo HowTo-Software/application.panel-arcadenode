@@ -91,6 +91,30 @@ public sealed class ServerMembersController(PanelDbContext db, ServerAccess acce
         return NoContent();
     }
 
+    /// <summary>
+    /// Shares the server with the account whose username, email or ID is exactly the one typed. There is no search:
+    /// an unknown or ineligible account gets the same answer, and emails are never returned.
+    /// </summary>
+    [HttpPost]
+    [RequestSizeLimit(4096)]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("member-add")]
+    public async Task<IActionResult> Add(Guid serverId, AddMember input, CancellationToken token)
+    {
+        if (await CheckWriteAccessAsync(serverId, ServerPermission.MemberCreate, token) is { } denied) return denied;
+        var identifier = input.Identifier.Trim();
+        var byId = Guid.TryParse(identifier, out var id);
+        var found = await db.Users.AsNoTracking()
+            .Where(user => byId ? user.Id == id : user.Username == identifier || user.Email == identifier)
+            .Select(user => new { user.Id, user.Username, user.Email, user.IsActive, user.Role }).Take(3).ToListAsync(token);
+        // The database may compare without case; the account must be typed as it is registered.
+        var match = found.SingleOrDefault(user => byId || string.Equals(user.Username, identifier, StringComparison.Ordinal) ||
+            string.Equals(user.Email, identifier, StringComparison.Ordinal));
+        if (match is null || !match.IsActive || !IsOrdinaryAccount(match.Role) ||
+            match.Id == await FindOwnerAsync(serverId, token) || match.Id == ServerAccess.UserId(User))
+            return NotFound(new { message = "No account can be added with exactly that name, email or ID." });
+        return await Set(serverId, match.Id, new MemberPermissions(input.Permissions, "create"), token);
+    }
+
     [HttpDelete("{userId:guid}")]
     public async Task<IActionResult> Remove(Guid serverId, Guid userId, CancellationToken token)
     {
@@ -139,6 +163,9 @@ public sealed class ServerMembersController(PanelDbContext db, ServerAccess acce
         public bool CanChange(Guid targetId, UserRole role, ServerPermission targetPermissions) =>
             targetId != Id && targetId != OwnerId && (IsManager || (IsOrdinaryAccount(role) && Has(targetPermissions)));
     }
+
+    public sealed record AddMember([Required, StringLength(255, MinimumLength = 1)] string Identifier,
+        [Required, MaxLength(ServerAccess.PermissionCount)] string[] Permissions);
 
     public sealed record MemberPermissions([Required, MaxLength(ServerAccess.PermissionCount)] string[] Permissions,
         [RegularExpression("^(create|update)$")] string? Operation = null);

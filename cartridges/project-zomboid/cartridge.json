@@ -185,16 +185,16 @@
         {
             "id": "admin_password",
             "name": "Admin Password",
-            "description": "Password for the admin account (required for first login)",
+            "description": "Optional. Password for the in-game admin account and RCON (8-64 characters). Leave empty for no usable admin account.",
             "env_variable": "ADMIN_PASSWORD",
             "type": "string",
             "default": "",
-            "required": true,
+            "required": false,
             "fresh_install_only": true,
             "user_viewable": false,
             "user_editable": true,
             "validation": {
-                "min_length": 16,
+                "min_length": 8,
                 "max_length": 64
             },
             "ui": {

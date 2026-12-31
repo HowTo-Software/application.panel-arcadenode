@@ -75,6 +75,7 @@ internal static class SqlServerSmoke
             await VerifyExclusiveAsync(first.AcquireMemberManagementAsync, second.AcquireMemberManagementAsync, server, token);
             await using (var members = await first.AcquireMemberManagementAsync(server, token))
             await using (var power = await second.AcquireAsync(server, token)) { }
+            await SqlServerSaves.RunAsync(db, runtimeConnection.ConnectionString, environment, token);
         }
         finally
         {

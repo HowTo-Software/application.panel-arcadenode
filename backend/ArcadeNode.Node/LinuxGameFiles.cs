@@ -225,18 +225,22 @@ public sealed partial class LinuxGameFiles : IDisposable
                 (filter is not null && !name.Contains(filter, StringComparison.OrdinalIgnoreCase))) continue;
             var isDirectory = entry.IsDirectory;
             string? mode = null;
+            long? size = null;
+            DateTimeOffset? modified = null;
             if (IsEntryName(name))
             {
                 try
                 {
                     using var item = Resolve(target, name);
-                    var info = Describe(item, StatType | StatMode | StatLinks);
+                    var info = Describe(item, StatType | StatMode | StatLinks | StatSize | StatModificationTime);
+                    if ((info.Mode & FileTypeMask) == RegularFileType) size = (long)Math.Min(info.Size, long.MaxValue);
+                    modified = ModificationTime(info);
                     isDirectory = (info.Mode & FileTypeMask) == DirectoryType;
                     if (IsChangeableMode(info)) mode = Convert.ToString(info.Mode & PermissionBits, 8).PadLeft(3, '0');
                 }
                 catch (IOException) { /* A disappearing or unavailable entry has no editable mode. */ }
             }
-            results.Add(new DirectoryEntry(name, isDirectory, false, mode));
+            results.Add(new DirectoryEntry(name, isDirectory, false, mode, size, modified));
         }
         if (ReadDirectoryRevision(target) != revision) throw new DirectoryChangedException();
         if (!hasMore) return new(results, false);
@@ -748,18 +752,20 @@ public sealed partial class LinuxGameFiles : IDisposable
 
     internal sealed class FileLimitExceededException : IOException;
 
+    public const int MaxTextEditBytes = 512 * 1024;
+
     public async Task<bool> EditTextAsync(string relativePath, string text, string expectedSha256, CancellationToken cancellationToken)
     {
-        if (text.Contains('\0') || Encoding.UTF8.GetByteCount(text) > 8192 ||
+        if (text.Contains('\0') || Encoding.UTF8.GetByteCount(text) > MaxTextEditBytes ||
             expectedSha256.Length != 64 || !expectedSha256.All(char.IsAsciiHexDigit))
             throw new ArgumentException("Invalid edit content or checksum.");
-        if (Path.GetExtension(relativePath).ToLowerInvariant() is not (".cfg" or ".ini" or ".json" or ".properties" or ".txt" or ".yaml" or ".yml" or ".toml"))
+        if (Path.GetExtension(relativePath).ToLowerInvariant() is not (".cfg" or ".conf" or ".ini" or ".json" or ".lua" or ".properties" or ".txt" or ".xml" or ".yaml" or ".yml" or ".toml"))
             throw new ArgumentException("Unsupported text file extension.");
         await _edits.WaitAsync(cancellationToken);
         try
         {
             await using var current = OpenRead(relativePath);
-            if (current.Length > 8192) throw new ArgumentException("Text file is too large.");
+            if (current.Length > MaxTextEditBytes) throw new ArgumentException("Text file is too large.");
             var previous = new byte[(int)current.Length];
             await current.ReadExactlyAsync(previous, cancellationToken);
             if (!Convert.ToHexString(SHA256.HashData(previous)).Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
@@ -800,6 +806,17 @@ public sealed partial class LinuxGameFiles : IDisposable
         await writeContent(file, cancellationToken);
         await file.FlushAsync(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+        if (replacing && EntryExists(directory, name))
+        {
+            // An edit keeps the permissions of the file it replaces.
+            using var previous = Resolve(directory, name, noFollow: true);
+            var info = Describe(previous, StatType | StatMode);
+            if ((info.Mode & FileTypeMask) == RegularFileType)
+            {
+                if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
+                File.SetUnixFileMode(handle, (UnixFileMode)(info.Mode & PermissionBits));
+            }
+        }
 
         // A replacement stages a complete inode under a unique name, then renames it within the same directory.
         var staging = replacing ? $".arcadenode-edit-{Guid.NewGuid():N}" : name;
@@ -860,7 +877,7 @@ public sealed partial class LinuxGameFiles : IDisposable
     private static string DescriptorPath(SafeFileHandle handle) =>
         "/proc/self/fd/" + handle.DangerousGetHandle().ToInt32().ToString(CultureInfo.InvariantCulture);
 
-    public sealed record DirectoryEntry(string Name, bool IsDirectory, bool IsLink, string? Mode = null);
+    public sealed record DirectoryEntry(string Name, bool IsDirectory, bool IsLink, string? Mode = null, long? Size = null, DateTimeOffset? Modified = null);
     public sealed record DirectoryListing(IReadOnlyList<DirectoryEntry> Entries, bool Truncated, string? NextCursor = null);
     public sealed class DirectoryChangedException : IOException;
     public sealed record VolumeUsage(long LogicalBytes, long AllocatedBytes, DateTimeOffset SampledAt);

@@ -1,8 +1,6 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 
-import { NodeReservationForm } from '@/components/NodeReservationForm'
-import { NodeAllocationsCard } from '@/components/NodeAllocationsCard'
-import { NodeHardwareCard } from '@/components/NodeHardwareCard'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import toast from 'react-hot-toast'
@@ -11,7 +9,11 @@ import { getErrorMessage } from '@/lib/errorHandler'
 import type { CreateNodeRequest, NodeConnectionTestResult } from '@/types'
 import {
   PlusIcon,
-  TrashIcon,
+  HeartIcon,
+  LockClosedIcon,
+  LockOpenIcon,
+  EyeIcon,
+  EyeSlashIcon,
   CubeIcon,
   SignalIcon,
   ArrowPathIcon,
@@ -20,18 +22,16 @@ import {
 } from '@heroicons/react/24/outline'
 import clsx from 'clsx'
 import { usePageTitle } from '@/lib/usePageTitle'
+import { listLocations } from '@/lib/locations'
 
 import { useI18n, getLocale } from '@/i18n'
 export default function Nodes() {
   const { t } = useI18n()
   usePageTitle(t('Nós de hospedagem'))
   const queryClient = useQueryClient()
-  const [allocationsOpen, setAllocationsOpen] = useState<Record<string, boolean>>({})
-  const [hardwareOpen, setHardwareOpen] = useState<Record<string, boolean>>({})
   const [showCreateModal, setShowCreateModal] = useState(false)
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(
-    null
-  )
+  const [search, setSearch] = useState('')
+  const locations = useQuery({ queryKey: ['locations'], queryFn: listLocations })
   const [testingConnection, setTestingConnection] = useState(false)
   const [connectionResult, setConnectionResult] =
     useState<NodeConnectionTestResult | null>(null)
@@ -40,6 +40,9 @@ export default function Nodes() {
     queryKey: ['nodes'],
     queryFn: nodeService.getAll,
   })
+
+  const needle = search.trim().toLowerCase()
+  const shown = (nodes ?? []).filter((node) => `${node.name} ${node.fqdn}`.toLowerCase().includes(needle))
 
   const createMutation = useMutation({
     mutationFn: nodeService.create,
@@ -53,41 +56,6 @@ export default function Nodes() {
     onError: (error: unknown) => {
       toast.error(getErrorMessage(error, t('Não foi possível cadastrar o nó')))
     },
-  })
-
-  const deleteMutation = useMutation({
-    mutationFn: nodeService.delete,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['nodes'] })
-      toast.success(t('Nó excluído'))
-    },
-    onError: (error: unknown) => {
-      toast.error(getErrorMessage(error, t('Não foi possível excluir o nó')))
-    },
-  })
-
-  const testNodeMutation = useMutation({
-    mutationFn: nodeService.testNodeConnection,
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ['nodes'] })
-      if (result.success) {
-        toast.success(t('Node is online! Docker {dockerVersion}', { dockerVersion: result.dockerVersion ?? '' }))
-      } else {
-        toast.error(result.message)
-      }
-    },
-    onError: (error: unknown) => {
-      toast.error(getErrorMessage(error, t('Não foi possível testar a conexão')))
-    },
-  })
-
-  const maintenanceMutation = useMutation({
-    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => nodeService.update(id, { isMaintenanceMode: enabled }),
-    onSuccess: (_, { enabled }) => {
-      void queryClient.invalidateQueries({ queryKey: ['nodes'] })
-      toast.success(enabled ? t('Node em manutenção: novos servidores não serão criados nele.') : t('Node liberado para novos servidores.'))
-    },
-    onError: (error: unknown) => toast.error(getErrorMessage(error, t('Não foi possível alterar o modo de manutenção'))),
   })
 
   const handleTestConnection = async (dockerEndpoint: string) => {
@@ -138,6 +106,7 @@ export default function Nodes() {
     const cleanedData: CreateNodeRequest = {
       name: data.name,
       fqdn: data.fqdn,
+      publicAddress: data.publicAddress?.trim() || undefined,
       description: data.description || undefined,
       daemonPort: isNaN(data.daemonPort as number)
         ? 8080
@@ -183,123 +152,55 @@ export default function Nodes() {
       </div>
 
       {nodes && nodes.length > 0 ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {nodes.map((node) => (
-            <div
-              key={node.id}
-              className="bg-panel-card border border-panel-border rounded-xl p-6"
-            >
-              <div className="flex items-start justify-between mb-4">
-                <div className="flex items-center gap-3">
-                  <div
-                    className={clsx(
-                      'w-3 h-3 rounded-full',
-                      node.isOnline ? 'bg-green-500' : 'bg-red-500'
-                    )}
-                  />
-                  <div>
-                    <h3 className="font-semibold text-white">{node.name}</h3>
-                    <p className="text-sm text-gray-400">{node.fqdn}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={() => testNodeMutation.mutate(node.id)}
-                    disabled={testNodeMutation.isPending}
-                    className="p-2 text-gray-400 hover:text-blue-400 hover:bg-blue-500/10 rounded-lg transition-colors disabled:opacity-50"
-                    title={t('Testar conexão')}
-                  >
-                    <SignalIcon
-                      className={clsx(
-                        'h-5 w-5',
-                        testNodeMutation.isPending && 'animate-pulse'
-                      )}
-                    />
-                  </button>
-                  <button
-                    onClick={() => setShowDeleteConfirm(node.id)}
-                    disabled={node.serverCount > 0}
-                    className="p-2 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                    title={
-                      node.serverCount > 0
-                        ? t('Cannot delete node with servers')
-                        : t('Delete node')
-                    }
-                  >
-                    <TrashIcon className="h-5 w-5" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-3 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-gray-400">{t('Status')}</span>
-                  <span
-                    className={
-                      node.isOnline ? 'text-green-400' : 'text-red-400'
-                    }
-                  >
-                    {node.isOnline ? t('Online') : t('Offline')}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-gray-400">{t('Manutenção')}</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={node.isMaintenanceMode}
-                    aria-label={t('Modo de manutenção de {name}', { name: node.name })}
-                    disabled={maintenanceMutation.isPending}
-                    onClick={() => maintenanceMutation.mutate({ id: node.id, enabled: !node.isMaintenanceMode })}
-                    className={clsx('rounded-full px-3 py-1 text-xs', node.isMaintenanceMode ? 'bg-amber-500/20 text-amber-300' : 'bg-panel-dark text-gray-300')}
-                  >
-                    {node.isMaintenanceMode ? t('Em manutenção') : t('Disponível')}
-                  </button>
-                </div>
-                <details className="rounded-lg border border-panel-border px-3 py-2" onToggle={(event) => {
-                  const open = (event.currentTarget as HTMLDetailsElement).open
-                  setHardwareOpen((current) => ({ ...current, [node.id]: open }))
-                }}>
-                  <summary className="cursor-pointer text-gray-300">{t('Hardware real do nó')}</summary>
-                  {hardwareOpen[node.id] && <div className="mt-2"><NodeHardwareCard nodeId={node.id} /></div>}
-                </details>
-                <details className="rounded-lg border border-panel-border px-3 py-2">
-                  <summary className="cursor-pointer text-gray-300">{t('Reserva da máquina')}</summary>
-                  <div className="mt-2"><NodeReservationForm key={`${node.reservedMemory}:${node.reservedDisk}`} nodeId={node.id} memory={node.reservedMemory ?? 0} disk={node.reservedDisk ?? 0} /></div>
-                </details>
-                <details className="rounded-lg border border-panel-border px-3 py-2" onToggle={(event) => {
-                  const open = (event.currentTarget as HTMLDetailsElement).open
-                  setAllocationsOpen((current) => ({ ...current, [node.id]: open }))
-                }}>
-                  <summary className="cursor-pointer text-gray-300">{t('Portas do nó')}</summary>
-                  {allocationsOpen[node.id] && <div className="mt-2"><NodeAllocationsCard nodeId={node.id} /></div>}
-                </details>
-                <div className="flex justify-between">
-                  <span className="text-gray-400">{t('Servidores')}</span>
-                  <span className="text-gray-300">{node.serverCount}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-400">{t('Memória')}</span>
-                  <span className="text-gray-300">
-                    {node.allocatedMemory} / {node.totalMemory || '∞'}{' '}{t('MB')}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-400">{t('Disco')}</span>
-                  <span className="text-gray-300">
-                    {node.allocatedDisk} / {node.totalDisk || '∞'}{' '}{t('MB')}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-400">{t('Porta do agente')}</span>
-                  <span className="text-gray-300">{node.daemonPort}</span>
-                </div>
-              </div>
-
-              {node.description && (
-                <p className="mt-4 text-sm text-gray-500">{node.description}</p>
-              )}
-            </div>
-          ))}
-        </div>
+        <section className="rounded-xl border border-panel-border bg-panel-card text-sm">
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-panel-border px-4 py-3">
+            <h2 className="font-semibold text-white">{t('Lista de nodes')}</h2>
+            <input type="search" className="form-input form-input-compact [--input-width:16rem]" aria-label={t('Buscar node')} placeholder={t('Buscar node')} value={search} onChange={(event) => setSearch(event.target.value)} />
+          </header>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[40rem] text-left">
+              <thead className="text-xs text-gray-400">
+                <tr className="border-b border-panel-border">
+                  <th className="w-12 px-4 py-2"><span className="sr-only">{t('Status')}</span></th>
+                  <th className="px-2 py-2">{t('Nome')}</th>
+                  <th className="px-2 py-2">{t('Localização')}</th>
+                  <th className="px-2 py-2">{t('Endereço')}</th>
+                  <th className="px-2 py-2">{t('Memória')}</th>
+                  <th className="px-2 py-2">{t('Disco')}</th>
+                  <th className="px-2 py-2 text-center">{t('Servidores')}</th>
+                  <th className="px-2 py-2 text-center">SSL</th>
+                  <th className="px-4 py-2 text-center">{t('Aceita servidores')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((node) => (
+                  <tr key={node.id} className="border-b border-panel-border last:border-0 hover:bg-panel-dark">
+                    <td className="px-4 py-2.5">
+                      <HeartIcon className={clsx('h-4 w-4', node.isOnline ? 'fill-green-500 text-green-500' : 'text-red-500')} aria-label={node.isOnline ? t('Online') : t('Offline')} />
+                    </td>
+                    <td className="px-2 py-2.5"><Link className="font-medium text-blue-300 hover:underline" to={`/admin/nodes/${node.id}`}>{node.name}</Link></td>
+                    <td className="px-2 py-2.5 text-gray-300">{locations.data?.find((item) => item.nodeIds.includes(node.id))?.name ?? '—'}</td>
+                    <td className="px-2 py-2.5 text-gray-300">{node.fqdn}</td>
+                    <td className="px-2 py-2.5 text-gray-300">{node.totalMemory || '∞'} MB</td>
+                    <td className="px-2 py-2.5 text-gray-300">{node.totalDisk || '∞'} MB</td>
+                    <td className="px-2 py-2.5 text-center text-gray-300">{node.serverCount}</td>
+                    <td className="px-2 py-2.5">
+                      {node.useSsl || node.dockerEndpoint.startsWith('https://')
+                        ? <LockClosedIcon className="mx-auto h-4 w-4 text-green-500" aria-label={t('Conexão segura')} />
+                        : <LockOpenIcon className="mx-auto h-4 w-4 text-red-500" aria-label={t('Conexão sem SSL')} />}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      {node.isMaintenanceMode
+                        ? <EyeSlashIcon className="mx-auto h-4 w-4 text-amber-400" aria-label={t('Em manutenção')} />
+                        : <EyeIcon className="mx-auto h-4 w-4 text-gray-300" aria-label={t('Disponível')} />}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {shown.length === 0 && <p className="px-4 py-6 text-center text-gray-400">{t('Nenhum node encontrado.')}</p>}
+        </section>
       ) : (
         <div className="bg-panel-card border border-panel-border rounded-xl p-12 text-center">
           <CubeIcon className="h-16 w-16 text-gray-600 mx-auto mb-4" />
@@ -310,38 +211,6 @@ export default function Nodes() {
             className="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white font-medium rounded-lg transition-colors"
           >
             <PlusIcon className="h-5 w-5" />{t('Adicionar nó')}</button>
-        </div>
-      )}
-
-      {/* Delete Confirmation Modal */}
-      {showDeleteConfirm && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 backdrop-blur-sm">
-          <div className="bg-panel-card border border-panel-border rounded-xl p-6 max-w-md mx-4 shadow-2xl">
-            <h3 className="text-xl font-semibold text-white mb-2">{t('Excluir nó')}</h3>
-            <p className="text-gray-400 mb-4">{t('Deseja excluir este nó? Esta ação não pode ser desfeita.')}</p>
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => setShowDeleteConfirm(null)}
-                className="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white font-medium rounded-lg transition-colors"
-              >{t('Cancelar')}</button>
-              <button
-                onClick={() => {
-                  deleteMutation.mutate(showDeleteConfirm)
-                  setShowDeleteConfirm(null)
-                }}
-                disabled={deleteMutation.isPending}
-                className="flex items-center gap-2 px-4 py-2 bg-red-600 hover:bg-red-500 disabled:bg-red-800 text-white font-medium rounded-lg transition-colors"
-              >
-                {deleteMutation.isPending ? (
-                  <>
-                    <ArrowPathIcon className="h-4 w-4 animate-spin" />{t('Excluindo...')}</>
-                ) : (
-                  <>
-                    <TrashIcon className="h-4 w-4" />{t('Excluir nó')}</>
-                )}
-              </button>
-            </div>
-          </div>
         </div>
       )}
 
@@ -379,6 +248,17 @@ export default function Nodes() {
                     {errors.fqdn.message}
                   </p>
                 )}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-300 mb-1">{t('Endereço público (opcional)')}</label>
+                <input
+                  type="text"
+                  {...register('publicAddress')}
+                  className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  placeholder={t('jogar.exemplo.com ou 203.0.113.10')}
+                />
+                <p className="mt-1 text-xs text-gray-400">{t('É o que os jogadores veem no lugar do endereço da máquina. Cada porta pode ter o seu próprio endereço.')}</p>
               </div>
 
               <div className="grid grid-cols-2 gap-4">

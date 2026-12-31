@@ -19,16 +19,11 @@ import {
   Bars3Icon,
   XMarkIcon,
   Cog6ToothIcon,
-  DocumentTextIcon,
-  ArrowsRightLeftIcon,
-  CubeIcon,
-  UsersIcon,
-  PlusIcon,
-  KeyIcon,
 } from '@heroicons/react/24/outline'
 import { useAuthStore } from '@/stores/authStore'
 import { ArcadeNodeIcon } from '@/components/ArcadeNodeIcon'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
+import { AdminSidebar } from '@/components/AdminSidebar'
 
 import { useI18n } from '@/i18n'
 export default function Layout() {
@@ -49,7 +44,7 @@ export default function Layout() {
     ...(isAdmin
       ? [
           {
-            to: '/admin/nodes',
+            to: '/admin',
             label: t('Administração'),
             icon: AdjustmentsHorizontalIcon,
             end: false,
@@ -178,37 +173,16 @@ export default function Layout() {
           </span>
         </div>
       </div>
-      {adminPage && (
-        <nav className="admin-subnav content-width" aria-label={t('Administração')}>
-          <NavLink to="/admin/nodes">
-            <CubeIcon />{t('Nós de hospedagem')}</NavLink>
-          <NavLink to="/admin/users">
-            <UsersIcon />{t('Usuários e convites')}</NavLink>
-          <NavLink to="/admin/eggs">
-            <DocumentTextIcon />{t('Eggs e categorias')}</NavLink>
-          <NavLink to="/admin/migrations">
-            <ArrowsRightLeftIcon />{t('Migrações')}</NavLink>
-          <NavLink to="/admin/deploy">
-            <PlusIcon />{t('Criar servidor')}</NavLink>
-          {user?.role === 'SuperAdmin' && (
-            <NavLink to="/admin/api">
-              <KeyIcon />{t('API')}</NavLink>
-          )}
-          {user?.role === 'SuperAdmin' && (
-            <NavLink to="/admin/plans">
-              <KeyIcon />{t('Planos')}</NavLink>
-          )}
-          {user?.role === 'SuperAdmin' && (
-            <NavLink to="/admin/settings">
-              <Cog6ToothIcon />{t('Configurações do painel')}</NavLink>
-          )}
-        </nav>
-      )}
       <main
         id="main-content"
         className={`page-main content-width ${adminPage ? 'admin-page' : ''}`}
       >
-        <Outlet />
+        {adminPage ? (
+          <div className="admin-layout">
+            <AdminSidebar />
+            <div className="min-w-0"><Outlet /></div>
+          </div>
+        ) : <Outlet />}
       </main>
       <footer className="app-footer content-width">
         <span>

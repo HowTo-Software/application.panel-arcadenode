@@ -95,6 +95,7 @@ public sealed class SecurityFixture : WebApplicationFactory<global::Program>
         ClientKeyPath = Path.Combine(Root, "client.key"), CaCertificatePath = Path.Combine(Root, "ca.pem"),
         GameBindAddress = "192.0.2.10", GameNetwork = "audit-games", AllowedCpuCores = [1, 3],
         CpuCapacityPercent = node == SecondNode ? 1200 : null,
+        Mounts = node == SecondNode ? [new GameMount { Name = "maps", Source = "/srv/arcadenode-mounts/maps", Target = "/mnt/maps" }] : [],
         QuotaVolumeDriver = "synthetic-quota", QuotaEnforcementVerified = true
     };
 

@@ -20,9 +20,12 @@ ZOMBOID_DIR="${PZ_HOME}/Zomboid"
 STEAMCMD="/usr/bin/steamcmd"
 DIRECT_PORT="${STEAM_PORT:-${DIRECT_PORT:-16262}}"
 steam_mode=()
+ip_args=()
+# In Steam mode an explicit -ip 0.0.0.0 makes SteamGameServer.Init fail and the game exits without logging anything.
+# The game already listens on every interface by default.
 case "${NO_STEAM:-false}" in
     0|false) ;;
-    1|true) steam_mode=(-nosteam) ;;
+    1|true) steam_mode=(-nosteam); ip_args=(-ip 0.0.0.0) ;;
     *) echo '[ERROR] NO_STEAM must be 0, 1, false or true.' >&2; exit 1 ;;
 esac
 
@@ -164,12 +167,18 @@ if [ "${ARCADENODE_RESTORED_VOLUME:-false}" = "true" ]; then
             fi
         done
     fi
-    exec "$launcher" -servername "${SERVER_NAME_SAFE}" -ip 0.0.0.0 \
+    exec "$launcher" -servername "${SERVER_NAME_SAFE}" "${ip_args[@]}" \
         -port "${SERVER_PORT}" -udpport "${DIRECT_PORT}" -cachedir="${ZOMBOID_DIR}" "${steam_mode[@]}"
 fi
 
-if [ "${#ADMIN_PASSWORD}" -lt 16 ] || [ "${ADMIN_PASSWORD}" = "changeme" ]; then
-    echo "[ERROR] ADMIN_PASSWORD must be a unique secret of at least 16 characters" >&2
+# The admin password is optional. Empty means "no usable admin account": the game and RCON get a random secret nobody knows.
+if [ -z "${ADMIN_PASSWORD:-}" ]; then
+    ADMIN_PASSWORD="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    export ADMIN_PASSWORD
+    echo "[WARN] No ADMIN_PASSWORD set: there is no usable admin account and RCON cannot be used." >&2
+fi
+if [ "${#ADMIN_PASSWORD}" -lt 8 ] || [ "${ADMIN_PASSWORD}" = "changeme" ]; then
+    echo "[ERROR] ADMIN_PASSWORD must be at least 8 characters and not 'changeme' (or leave it empty for no admin account)" >&2
     exit 1
 fi
 if [[ "$DIRECT_PORT" == "$SERVER_PORT" ]]; then
@@ -516,5 +525,5 @@ fi
 echo "[INFO] Starting Project Zomboid Server..."
 export HOME="${PZ_HOME}" USER=pzserver PZ_CACHE_DIR="${CACHE_DIR}"
 cd "${SERVER_DIR}"
-exec ./start-server.sh -servername "${SERVER_NAME_SAFE}" -adminpassword "${ADMIN_PASSWORD}" -ip 0.0.0.0 \
+exec ./start-server.sh -servername "${SERVER_NAME_SAFE}" -adminpassword "${ADMIN_PASSWORD}" "${ip_args[@]}" \
     -port "${SERVER_PORT}" -udpport "${DIRECT_PORT}" -cachedir="${ZOMBOID_DIR}" "${steam_mode[@]}"

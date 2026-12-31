@@ -8,6 +8,11 @@ import Dashboard from '@/pages/Dashboard'
 import Servers from '@/pages/Servers'
 import ServerDetail from '@/pages/ServerDetail'
 import Nodes from '@/pages/admin/Nodes'
+import NodeDetail from '@/pages/admin/NodeDetail'
+import Overview from '@/pages/admin/Overview'
+import AdminServers from '@/pages/admin/AdminServers'
+import Locations from '@/pages/admin/Locations'
+import Mounts from '@/pages/admin/Mounts'
 import Users from '@/pages/admin/Users'
 import Eggs from '@/pages/admin/Eggs'
 import Settings from '@/pages/Settings'
@@ -69,6 +74,46 @@ function App() {
             <AdminRoute>
               <Nodes />
             </AdminRoute>
+          }
+        />
+        <Route
+          path="admin/nodes/:id"
+          element={
+            <AdminRoute>
+              <NodeDetail />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="admin"
+          element={
+            <AdminRoute>
+              <Overview />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="admin/servers"
+          element={
+            <AdminRoute>
+              <AdminServers />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="admin/locations"
+          element={
+            <AdminRoute>
+              <Locations />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="admin/mounts"
+          element={
+            <SuperAdminRoute>
+              <Mounts />
+            </SuperAdminRoute>
           }
         />
         <Route

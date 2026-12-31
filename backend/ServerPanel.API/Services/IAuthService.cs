@@ -5,6 +5,7 @@ namespace ServerPanel.API.Services;
 
 public interface IAuthService
 {
+    Task<ServerPanel.API.Models.User?> VerifyPasswordAsync(string login, string password, string address);
     Task<AuthResponse?> LoginAsync(LoginRequest request);
     Task<(AuthResponse? Response, string? Error)> RegisterAsync(RegisterRequest request);
     Task<UserDto?> GetUserByIdAsync(Guid id);

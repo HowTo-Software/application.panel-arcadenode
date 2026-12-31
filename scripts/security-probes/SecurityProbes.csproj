@@ -8,6 +8,7 @@
   <ItemGroup>
     <EmbeddedResource Include="../../deploy/grant-runtime.sql" LogicalName="ArcadeNode.RuntimeGrants.sql" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <ProjectReference Include="../../backend/ServerPanel.API/ServerPanel.API.csproj" />
     <ProjectReference Include="../../backend/ArcadeNode.Node/ArcadeNode.Node.csproj" />
     <ProjectReference Include="../pterodactyl-migration/Preflight.csproj" Aliases="MigrationPreflight" />

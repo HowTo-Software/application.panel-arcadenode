@@ -82,41 +82,68 @@ export function ServerResourcesPanel({ server }: { server: Server }) {
     if (valid && changed && stopped) setConfirming(true)
   }
 
+  function reset() {
+    setMemory(String(server.memoryLimit))
+    setCpu(String(server.cpuLimit))
+    setPort(String(server.port))
+    setExtra((server.additionalPorts ?? []).join(', '))
+    setImage(null)
+    setEnvironment(null)
+  }
+
   return (
-    <div className="surface-panel server-settings">
-      <div className="panel-heading"><h2>{t('Recursos e rede (administração)')}</h2></div>
-      <p className="panel-description">
-        {t('Altera memória, CPU e portas. O container é recriado com os mesmos dados. O servidor precisa estar parado.')}
-      </p>
-      {!stopped && <p role="status" className="text-sm text-amber-300">{t('Pare o servidor para alterar a configuração.')}</p>}
-      <form onSubmit={submit}>
-        <label className="field-label" htmlFor="res-memory">{t('Memória (MiB)')}</label>
-        <input id="res-memory" className="form-input" type="number" min={128} value={memory} onChange={(event) => setMemory(event.target.value)} />
-        <label className="field-label" htmlFor="res-cpu">{t('CPU (100 = 1 núcleo)')}</label>
-        <input id="res-cpu" className="form-input" type="number" min={1} max={6400} value={cpu} onChange={(event) => setCpu(event.target.value)} />
-        <label className="field-label" htmlFor="res-port">{t('Porta principal')}</label>
-        <input id="res-port" className="form-input" type="number" min={1024} max={65535} value={port} onChange={(event) => setPort(event.target.value)} />
-        <label className="field-label" htmlFor="res-extra">{t('Portas extras (separadas por vírgula)')}</label>
-        <input id="res-extra" className="form-input" value={extra} onChange={(event) => setExtra(event.target.value)}
-          aria-invalid={extraPorts === null} />
-        {extraPorts === null && <p role="alert" className="text-sm text-red-400">{t('Use portas entre 1024 e 65535.')}</p>}
-        <label className="field-label" htmlFor="res-image">{t('Imagem')}</label>
-        <select id="res-image" className="form-input" value={currentImage} onChange={(event) => setImage(event.target.value)}>
-          {[...new Set([configuration.data?.dockerImage ?? server.dockerImage, ...(configuration.data?.approvedImages ?? [])])].map((name) => (
-            <option key={name} value={name}>{name}</option>
-          ))}
-        </select>
-        <label className="field-label" htmlFor="res-env">{t('Variáveis de ambiente (uma CHAVE=valor por linha)')}</label>
-        <textarea id="res-env" className="form-input font-mono" rows={6} spellCheck={false} value={currentEnvironment}
-          aria-invalid={parsedEnvironment === null} onChange={(event) => setEnvironment(event.target.value)} />
-        {parsedEnvironment === null && <p role="alert" className="text-sm text-red-400">{t('Use o formato CHAVE=valor, com letras, números e _ na chave.')}</p>}
-        <p className="text-xs text-gray-400">{t('O disco não é alterado aqui: a cota é definida quando o volume é criado.')}</p>
-        <div className="form-footer">
-          <span>{t('O node recusa o que não cabe na capacidade real ou que conflita com outra porta.')}</span>
-          <button className="button button-primary" disabled={!valid || !changed || !stopped || apply.isPending}>
-            {apply.isPending ? t('Aplicando...') : t('Aplicar')}
-          </button>
+    <div className="surface-panel server-settings mt-4 !p-4">
+      <form onSubmit={submit} className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold">{t('Recursos e rede (administração)')}</h2>
+          {!stopped && <p role="status" className="text-xs text-amber-300">{t('Pare o servidor para alterar a configuração.')}</p>}
         </div>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div>
+            <label className="field-label !mb-1 !mt-0" htmlFor="res-memory">{t('Memória (MiB)')}</label>
+            <input id="res-memory" className="form-input" type="number" min={128} value={memory} onChange={(event) => setMemory(event.target.value)} />
+          </div>
+          <div>
+            <label className="field-label !mb-1 !mt-0" htmlFor="res-cpu">{t('CPU (100 = 1 núcleo)')}</label>
+            <input id="res-cpu" className="form-input" type="number" min={1} max={6400} value={cpu} onChange={(event) => setCpu(event.target.value)} />
+          </div>
+          <div>
+            <label className="field-label !mb-1 !mt-0" htmlFor="res-port">{t('Porta principal')}</label>
+            <input id="res-port" className="form-input" type="number" min={1024} max={65535} value={port} onChange={(event) => setPort(event.target.value)} />
+          </div>
+          <div>
+            <label className="field-label !mb-1 !mt-0" htmlFor="res-extra">{t('Portas extras')}</label>
+            <input id="res-extra" className="form-input" aria-invalid={extraPorts === null} value={extra} onChange={(event) => setExtra(event.target.value)} />
+          </div>
+        </div>
+        {extraPorts === null && <p role="alert" className="text-sm text-red-400">{t('Use portas entre 1024 e 65535.')}</p>}
+        <details>
+          <summary className="cursor-pointer text-xs text-gray-400">{t('Avançado: imagem e variáveis de ambiente')}</summary>
+          <div className="mt-3 space-y-3">
+            <div>
+              <label className="field-label !mb-1 !mt-0" htmlFor="res-image">{t('Imagem')}</label>
+              <select id="res-image" className="form-input" value={currentImage} onChange={(event) => setImage(event.target.value)}>
+                {[...new Set([configuration.data?.dockerImage ?? server.dockerImage, ...(configuration.data?.approvedImages ?? [])])].map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="field-label !mb-1 !mt-0" htmlFor="res-env">{t('Variáveis de ambiente (uma CHAVE=valor por linha)')}</label>
+              <textarea id="res-env" className="form-input font-mono" rows={8} spellCheck={false} value={currentEnvironment}
+                aria-invalid={parsedEnvironment === null} onChange={(event) => setEnvironment(event.target.value)} />
+            </div>
+          </div>
+        </details>
+        {parsedEnvironment === null && <p role="alert" className="text-sm text-red-400">{t('Use o formato CHAVE=valor, com letras, números e _ na chave.')}</p>}
+        {(changed || apply.isPending) && (
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className="button button-secondary" disabled={apply.isPending} onClick={reset}>{t('Descartar')}</button>
+            <button className="button button-primary" disabled={!valid || !stopped || apply.isPending}>
+              {apply.isPending ? t('Aplicando...') : t('Aplicar')}
+            </button>
+          </div>
+        )}
       </form>
       <ConfirmDialog open={confirming} title={t('Recriar o container?')}
         description={t('O container será recriado com os novos limites. Os dados do servidor são mantidos. Se algo falhar, o container anterior é restaurado.')}

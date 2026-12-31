@@ -18,6 +18,10 @@ public class Node
     [MaxLength(255)]
     public string Fqdn { get; set; } = string.Empty; // Fully Qualified Domain Name
 
+    /// <summary>The IP or domain players see for this node. It replaces <see cref="Fqdn"/> in what the panel shows; null falls back to it.</summary>
+    [MaxLength(253)]
+    public string? PublicAddress { get; set; }
+
     [Required]
     public int DaemonPort { get; set; } = 8080;
 
@@ -60,6 +64,10 @@ public class Node
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public DateTime? LastCheckedAt { get; set; }
+
+    public Guid? LocationId { get; set; }
+
+    public Location? Location { get; set; }
 
     // Navigation
     public ICollection<GameServer> Servers { get; set; } = new List<GameServer>();

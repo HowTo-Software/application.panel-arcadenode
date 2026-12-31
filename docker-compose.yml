@@ -11,6 +11,10 @@ services:
       NodeConfigurationPath: /etc/arcadenode/nodes.json
       Security__TrustedProxies__0: 172.30.0.10
       # Optional features. Empty values keep a feature off. Secrets belong in the .env file kept outside the repository.
+      # SFTP for FileZilla and similar programs. Off by default; to use it set SFTP_ENABLED=true and SFTP_BIND_IP.
+      Sftp__Enabled: ${SFTP_ENABLED:-false}
+      Sftp__PublicHost: ${SFTP_PUBLIC_HOST:-}
+      Sftp__PublicPort: ${SFTP_PORT:-2022}
       CurseForge__ApiKey: ${CURSEFORGE_API_KEY:-}
       Steam__WebApiKey: ${STEAM_WEB_API_KEY:-}
       DatabaseHost__Host: ${DatabaseHost__Host:-}
@@ -27,6 +31,8 @@ services:
       Umbrella__AutoUpdate: ${Umbrella__AutoUpdate:-true}
       Umbrella__UpdateHours: ${Umbrella__UpdateHours:-12}
       Umbrella__Ref: ${Umbrella__Ref:-main}
+    ports:
+      - '${SFTP_BIND_IP:-127.0.0.1}:${SFTP_PORT:-2022}:2022'
     secrets:
       - database_connection
       - jwt_key

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ExclamationTriangleIcon } from '@heroicons/react/24/outline'
 
 import { useI18n } from '@/i18n'
@@ -9,6 +9,7 @@ export function ConfirmDialog({
   pending,
   confirmLabel,
   pendingLabel,
+  requireText,
   onCancel,
   onConfirm,
 }: {
@@ -18,6 +19,8 @@ export function ConfirmDialog({
   pending: boolean
   confirmLabel?: string
   pendingLabel?: string
+  /** The user must type this exactly before confirming (for actions that cannot be undone). */
+  requireText?: string
   onCancel: () => void
   onConfirm: () => void
 }) {
@@ -27,7 +30,10 @@ export function ConfirmDialog({
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const descriptionId = useId()
+  const [typed, setTyped] = useState('')
+  const blocked = !!requireText && typed !== requireText
   useEffect(() => {
+    setTyped('')
     if (open) ref.current?.showModal()
     else ref.current?.close()
   }, [open])
@@ -47,6 +53,12 @@ export function ConfirmDialog({
       </div>
       <h2 id={titleId}>{title}</h2>
       <p id={descriptionId}>{description}</p>
+      {requireText && (
+        <label className="mb-4 block text-left text-sm text-gray-300">{t('Digite {name} para confirmar', { name: requireText })}
+          <input className="mt-1 block w-full rounded-lg border border-panel-border bg-panel-dark px-3 py-2" value={typed}
+            autoComplete="off" disabled={pending} onChange={(event) => setTyped(event.target.value)} />
+        </label>
+      )}
       <div className="dialog-actions">
         <button
           className="button button-secondary"
@@ -56,7 +68,7 @@ export function ConfirmDialog({
         >{t('Cancelar')}</button>
         <button
           className="button button-danger"
-          disabled={pending}
+          disabled={pending || blocked}
           onClick={onConfirm}
         >
           {pending ? pendingText : confirmText}
