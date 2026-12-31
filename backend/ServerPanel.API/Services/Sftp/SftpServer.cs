@@ -123,7 +123,7 @@ public sealed class SftpServer(SftpOptions options, IServiceScopeFactory scopes,
             using var channel = await session.AcceptChannelAsync(lifetime.Token);
             if (identity is null) return;
 
-            var stream = await requested.Task.WaitAsync(lifetime.Token);
+            using var stream = await requested.Task.WaitAsync(lifetime.Token);
             lifetime.CancelAfter(IdleTime);
             var files = new NodeSftpFiles(scopes, nodes, identity);
             await new SftpSubsystem(new IdleStream(stream, () => lifetime.CancelAfter(IdleTime)), files, logger).RunAsync(lifetime.Token);
