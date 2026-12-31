@@ -813,14 +813,8 @@ public sealed partial class LinuxGameFiles : IDisposable
             var info = Describe(previous, StatType | StatMode);
             if ((info.Mode & FileTypeMask) == RegularFileType)
             {
-                try
-                {
-                    file.SetUnixFileMode((UnixFileMode)(info.Mode & PermissionBits));
-                }
-                catch
-                {
-                    throw OpenFailure();
-                }
+                if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
+                File.SetUnixFileMode(handle, (UnixFileMode)(info.Mode & PermissionBits));
             }
         }
 

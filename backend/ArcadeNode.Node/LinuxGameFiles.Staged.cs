@@ -91,19 +91,11 @@ public sealed partial class LinuxGameFiles
                 if (Stat(relativePath) is not { IsDirectory: false } current) return false;
                 // The new content keeps the permissions of the file it replaces (start scripts stay executable).
                 using var staged = OpenStaged(directory, DataName(sessionId), create: false);
-                staged.SetUnixFileMode((UnixFileMode)Convert.ToInt32(current.Mode, 8));
+                if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
+                File.SetUnixFileMode(staged, (UnixFileMode)Convert.ToInt32(current.Mode, 8));
             }
             token.ThrowIfCancellationRequested();
-            try
-            {
-                var stagedPath = Path.Combine(relativePath.Length == 0 ? "." : ValidatePath(relativePath), "..", DataName(sessionId));
-                var targetPath = relativePath.Length == 0 ? "." : ValidatePath(relativePath);
-                File.Move(stagedPath, targetPath, overwrite: true);
-            }
-            catch (IOException)
-            {
-                throw OpenFailure();
-            }
+            if (RenameNative(directory, DataName(sessionId), directory, name) != 0) throw OpenFailure();
             return true;
         }
         finally { _edits.Release(); }
