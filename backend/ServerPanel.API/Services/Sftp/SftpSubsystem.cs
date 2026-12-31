@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Linq;
 using System.Text;
 
 namespace ServerPanel.API.Services.Sftp;
@@ -293,9 +294,8 @@ public sealed class SftpSubsystem(Stream stream, ISftpFiles files, ILogger logge
     public static string Normalize(string path)
     {
         var parts = new List<string>();
-        foreach (var part in path.Split('/'))
+        foreach (var part in path.Split('/').Where(part => part is not "" and not "."))
         {
-            if (part is "" or ".") continue;
             if (part == "..") { if (parts.Count > 0) parts.RemoveAt(parts.Count - 1); }
             else parts.Add(part);
         }
