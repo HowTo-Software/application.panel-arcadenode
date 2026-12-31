@@ -1,0 +1,24 @@
+[Unit]
+Description=ArcadeNode Guard (UDP flood detection and blocking)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/arcadenode-guard/arcadenode_guard.py
+Restart=always
+RestartSec=5
+UMask=0077
+StateDirectory=arcadenode-guard
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

@@ -88,6 +88,22 @@ jobs:
       - name: Validate shell syntax
         shell: bash
         run: find scripts game-servers deploy/ci \( -name '*.sh' -o -name 'arcadenode-*' \) -print0 | xargs -0 -r -n1 bash -n
+      - name: Node guard against UDP floods, unit and real nftables tests
+        shell: bash
+        run: |
+          (cd guard && python3 -m unittest -v)
+          bash -n guard/*.sh
+          command -v nft >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq nftables; }
+          sudo bash guard/smoke_test.sh
+          sudo bash guard/install.sh
+          sleep 12
+          if ! systemctl is-active --quiet arcadenode-guard || [[ "$(systemctl show -p NRestarts --value arcadenode-guard)" != 0 ]]; then
+            sudo journalctl -u arcadenode-guard --no-pager -n 40
+            exit 1
+          fi
+          sudo nft list table inet arcadeguard >/dev/null
+          sudo bash guard/uninstall.sh
+          if sudo nft list table inet arcadeguard >/dev/null 2>&1; then echo 'The guard table was left behind.'; exit 1; fi
       - name: Release, failure and rollback of a node and the panel
         run: bash scripts/security-probes/deploy-smoke.sh
       - name: Build production images and check Nginx as its runtime UID
