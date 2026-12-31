@@ -247,6 +247,7 @@ function readPreview(path: string, directory?: string): unknown {
   if (path === '/auth/me') return user
   if (path === '/auth/options') return { passwordResetByEmail: true }
   if (path === '/auth/two-factor') return { enabled: false }
+  if (path === '/auth/two-factor/setup') return { secret: 'DEMOSECRETDEMOSECRETDEMOSECRET22', uri: 'otpauth://totp/ArcadeNode:preview?secret=DEMOSECRETDEMOSECRETDEMOSECRET22', setupToken: 'demo' }
   if (path === '/admin/dashboard') return dashboard
   if (path === '/admin/users') return [user]
   if (path === '/servers') return servers

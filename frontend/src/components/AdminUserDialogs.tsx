@@ -26,9 +26,8 @@ function Dialog({ title, children }: { title: string; children: React.ReactNode 
 }
 
 /** Creates an account, or edits one when <code>user</code> is given. Nobody types another person's password. */
-export function UserDialog({ user, isSelf, busy, onClose, onSave, onRemoveTwoFactor }: {
+export function UserDialog({ user, busy, onClose, onSave, onRemoveTwoFactor }: {
   user: User | null
-  isSelf: boolean
   busy: boolean
   onClose: () => void
   onSave: (form: UserForm) => void
@@ -58,7 +57,7 @@ export function UserDialog({ user, isSelf, busy, onClose, onSave, onRemoveTwoFac
         </div>
         <label className="block text-sm font-medium text-gray-300">
           {t('Cargo')}
-          <select className="form-input mt-1" value={form.role} disabled={isSelf} onChange={(event) => set('role', event.target.value as User['role'])}>
+          <select className="form-input mt-1" value={form.role} onChange={(event) => set('role', event.target.value as User['role'])}>
             <option value="User">{t('Usuário')}</option>
             {form.role === 'SubUser' && <option value="SubUser">SubUser</option>}
             <option value="Admin">Admin</option>
@@ -67,11 +66,11 @@ export function UserDialog({ user, isSelf, busy, onClose, onSave, onRemoveTwoFac
         </label>
         {user && (
           <label className="flex items-center gap-2 text-sm text-gray-300">
-            <input type="checkbox" checked={form.isActive} disabled={isSelf} onChange={(event) => set('isActive', event.target.checked)} />
+            <input type="checkbox" checked={form.isActive} onChange={(event) => set('isActive', event.target.checked)} />
             {t('Conta ativa')}
           </label>
         )}
-        {user?.twoFactorEnabled && !isSelf && (
+        {user?.twoFactorEnabled && (
           <button type="button" className="button button-secondary" onClick={onRemoveTwoFactor}>{t('Remover verificação em 2 etapas')}</button>
         )}
         <div className="flex justify-end gap-3 pt-2">

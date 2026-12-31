@@ -362,9 +362,9 @@ export const adminService = {
     return data
   },
 
-  getAllUsers: async (): Promise<User[]> => {
-    const { data } = await api.get<User[]>('/admin/users')
-    return data
+  getUsers: async (page: number, pageSize: number, search: string) => {
+    const { data, headers } = await api.get<User[]>('/admin/users', { params: { page, pageSize, search: search || undefined } })
+    return { items: data, total: Number(headers?.['x-total-count'] ?? data.length) }
   },
 
   createUser: async (user: { username: string; email: string; firstName: string; lastName: string; role: User['role'] }) => {

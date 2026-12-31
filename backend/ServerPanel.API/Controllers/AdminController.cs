@@ -61,10 +61,11 @@ public class AdminController : ControllerBase
     [ApiKeyAccess(ApiResources.Users, personal: false)]
     [HttpGet("users")]
     [ProducesResponseType(typeof(IEnumerable<UserDto>), 200)]
-    public async Task<IActionResult> GetAllUsers([FromQuery] int? page = null, [FromQuery] int? pageSize = null)
+    public async Task<IActionResult> GetAllUsers([FromQuery] int? page = null, [FromQuery] int? pageSize = null,
+        [FromQuery, System.ComponentModel.DataAnnotations.MaxLength(100)] string? search = null)
     {
         var (p, ps) = Pagination.Resolve(page, pageSize);
-        var result = await _authService.GetAllUsersAsync(p, ps);
+        var result = await _authService.GetAllUsersAsync(p, ps, search);
 
         Response.ApplyPaginationHeaders(result);
         return Ok(result.Items);

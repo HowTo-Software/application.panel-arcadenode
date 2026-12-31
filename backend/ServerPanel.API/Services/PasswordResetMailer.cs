@@ -30,10 +30,13 @@ public sealed class SmtpMailTransport(EmailOptions options) : IMailTransport
 {
     public async Task SendAsync(string recipient, string subject, string body, CancellationToken token)
     {
-        using var client = new SmtpClient(options.Host, options.Port) { EnableSsl = options.Tls, Timeout = 20_000 };
+        // SendMailAsync ignores SmtpClient.Timeout: without this a stuck mail server would hold the queue forever.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        using var client = new SmtpClient(options.Host, options.Port) { EnableSsl = options.Tls };
         if (!string.IsNullOrEmpty(options.User)) client.Credentials = new NetworkCredential(options.User, options.Password);
         using var message = new MailMessage(options.From!, recipient, subject, body);
-        await client.SendMailAsync(message, token);
+        await client.SendMailAsync(message, limit.Token);
     }
 }
 

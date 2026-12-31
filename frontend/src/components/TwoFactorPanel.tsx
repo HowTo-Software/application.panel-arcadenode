@@ -48,7 +48,7 @@ export function TwoFactorPanel() {
     } else if (setup) {
       void run(async () => {
         await authService.enableTwoFactor(setup.setupToken, code)
-        signOut(t('Verificação em 2 etapas ativada. Entre novamente.'))
+        signOut(t('Verificação em 2 etapas ativada. Entre novamente com o próximo código do aplicativo.'))
       }, t('Código inválido. Tente o próximo.'))
     } else {
       void run(async () => {
@@ -63,7 +63,7 @@ export function TwoFactorPanel() {
   const askCode = enabled || !!setup
 
   return (
-    <div className="bg-panel-card border border-panel-border rounded-xl p-6 mt-6">
+    <div className="bg-panel-card border border-panel-border rounded-xl p-6 my-6">
       <h2 className="text-lg font-semibold text-white mb-1">{t('Verificação em 2 etapas')}</h2>
       <p className="text-sm text-gray-400 mb-4">
         {enabled ? t('Ativada: o login pede um código do aplicativo autenticador.') : t('Além da senha, o login pede um código do seu aplicativo autenticador.')}{' '}

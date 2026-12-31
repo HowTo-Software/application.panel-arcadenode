@@ -53,12 +53,13 @@ public sealed class AdminUsersController(PanelDbContext db, AccountAccess access
     public async Task<IActionResult> Update(Guid id, UserChange input, CancellationToken token)
     {
         if (!Enum.IsDefined(input.Role)) return BadRequest(new { message = "Unknown role." });
+        // One's own account is changed on the account page, which asks for the current password.
+        if (IsSelf(id)) return BadRequest(new { message = "Change your own account on the account page." });
         // Serializable: two administrators demoting each other at once must not leave the panel without any.
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         var user = await db.Users.SingleOrDefaultAsync(row => row.Id == id, token);
         if (user is null) return NotFound();
         var changesAccess = user.Role != input.Role || user.IsActive != input.IsActive;
-        if (IsSelf(id) && changesAccess) return BadRequest(new { message = "You cannot change your own role or deactivate yourself." });
         if (user.Role == UserRole.SuperAdmin && changesAccess &&
             !await db.Users.AnyAsync(row => row.Id != id && row.Role == UserRole.SuperAdmin && row.IsActive, token))
             return BadRequest(new { message = "The panel needs at least one active SuperAdmin." });
@@ -74,7 +75,7 @@ public sealed class AdminUsersController(PanelDbContext db, AccountAccess access
         user.IsActive = input.IsActive;
         if (endSessions) user.SecurityStamp = Guid.NewGuid().ToString("N");
         await db.SaveChangesAsync(token);
-        if (endSessions && !IsSelf(id)) await access.EndSessionsAsync(id, token);
+        if (endSessions) await access.EndSessionsAsync(id, token);
         await transaction.CommitAsync(token);
         return NoContent();
     }
@@ -82,6 +83,7 @@ public sealed class AdminUsersController(PanelDbContext db, AccountAccess access
     [HttpPost("{id:guid}/password-link")]
     public async Task<IActionResult> CreatePasswordLink(Guid id, CancellationToken token)
     {
+        if (IsSelf(id)) return BadRequest(new { message = "Change your own password on the account page." });
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, token);
         if (user is null) return NotFound();
         if (!user.IsActive) return BadRequest(new { message = "Activate the account first." });

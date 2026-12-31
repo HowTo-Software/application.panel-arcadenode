@@ -113,6 +113,12 @@ internal static class AccountProbe
                 var session = await SignIn("new.person", First) ?? throw new InvalidOperationException("Sign-in failed.");
                 Require((await Call("PUT", $"/api/admin/users/{fixture.AdminId}", superAdmin,
                     new { email = "admin@example.test", role = "User", isActive = true })).Status == 400, "An administrator demoted themself");
+                Require((await Call("PUT", $"/api/admin/users/{fixture.AdminId}", superAdmin,
+                        new { email = "elsewhere@example.test", role = "SuperAdmin", isActive = true })).Status == 400 &&
+                    (await Call("POST", $"/api/admin/users/{fixture.AdminId}/password-link", superAdmin)).Status == 400,
+                    "The administrator route changed the caller's own account without the password");
+                var found = await Call("GET", "/api/admin/users", superAdmin);
+                Require(found.Status == 200 && found.Json.GetArrayLength() > 1, "The user list is missing accounts");
                 Require((await Call("PUT", $"/api/admin/users/{person}", superAdmin,
                     new { email = "new.person@example.test", role = "Admin", isActive = true })).Status == 204, "The role was not changed");
                 Require(await Me(session) == 401, "A session survived a role change");
