@@ -281,7 +281,8 @@ internal static class NodeProgram
             {
                 return Results.StatusCode(StatusCodes.Status504GatewayTimeout);
             }
-        });
+        // JSON escaping can grow the text several times, so the body limit is well above the text limit.
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4 * 1024 * 1024));
         app.MapPost("/v1/servers/{id:guid}/files/upload", async (Guid id, string path, HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-store";

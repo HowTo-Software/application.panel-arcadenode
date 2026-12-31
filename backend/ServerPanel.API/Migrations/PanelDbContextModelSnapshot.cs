@@ -29,8 +29,8 @@ namespace ServerPanel.API.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Alias")
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
+                        .HasMaxLength(253)
+                        .HasColumnType("nvarchar(253)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
@@ -712,6 +712,10 @@ namespace ServerPanel.API.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("PublicAddress")
+                        .HasMaxLength(253)
+                        .HasColumnType("nvarchar(253)");
 
                     b.Property<Guid>("ReservationVersion")
                         .IsConcurrencyToken()

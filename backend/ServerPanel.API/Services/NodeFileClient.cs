@@ -228,7 +228,7 @@ public sealed class NodeFileClient(IConfiguration configuration) : IDisposable
             {
                 using var response = await connection.Client.GetAsync(new Uri(connection.Origin, "/v1/capabilities"),
                     HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-                if (response.IsSuccessStatusCode && response.Content.Headers.ContentLength is > 0 and <= 4096)
+                if (response.IsSuccessStatusCode && await BufferedAsync(response.Content, 4096, timeout.Token))
                 {
                     using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token),
                         cancellationToken: timeout.Token);
@@ -283,7 +283,7 @@ public sealed class NodeFileClient(IConfiguration configuration) : IDisposable
         {
             using var response = await connection.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (response.StatusCode != HttpStatusCode.OK) return (SessionStatus(response.StatusCode), null);
-            if (response.Content.Headers.ContentLength is not (> 0 and <= 65536)) return (HttpStatusCode.BadGateway, null);
+            if (!await BufferedAsync(response.Content, 65536, timeout.Token)) return (HttpStatusCode.BadGateway, null);
             using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token),
                 cancellationToken: timeout.Token);
             if (!document.RootElement.TryGetProperty("completed", out var completed) || completed.ValueKind != JsonValueKind.Array)
@@ -335,7 +335,7 @@ public sealed class NodeFileClient(IConfiguration configuration) : IDisposable
         {
             using var response = await connection.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (response.StatusCode != HttpStatusCode.Created) return (SessionStatus(response.StatusCode), null);
-            if (response.Content.Headers.ContentLength is not (> 0 and <= 4096)) return (HttpStatusCode.BadGateway, null);
+            if (!await BufferedAsync(response.Content, 4096, timeout.Token)) return (HttpStatusCode.BadGateway, null);
             using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token),
                 cancellationToken: timeout.Token);
             return document.RootElement.TryGetProperty("sha256", out var value) && value.GetString() is { Length: 64 } hash &&
@@ -376,7 +376,7 @@ public sealed class NodeFileClient(IConfiguration configuration) : IDisposable
             using var response = await connection.Client.GetAsync(target, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (response.StatusCode != HttpStatusCode.OK)
                 return (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest ? response.StatusCode : HttpStatusCode.BadGateway, null, null);
-            if (response.Content.Headers.ContentLength is not (> 0 and <= 128 * 1024)) return (HttpStatusCode.BadGateway, null, null);
+            if (!await BufferedAsync(response.Content, 128 * 1024, timeout.Token)) return (HttpStatusCode.BadGateway, null, null);
             using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token), cancellationToken: timeout.Token);
             var root = document.RootElement;
             if (!root.TryGetProperty("values", out var values) || values.ValueKind != JsonValueKind.Object ||
@@ -429,7 +429,7 @@ public sealed class NodeFileClient(IConfiguration configuration) : IDisposable
         try
         {
             using var response = await connection.Client.GetAsync(new Uri(connection.Origin, "/v1/hardware"), HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength is not (> 0 and <= 64 * 1024)) return null;
+            if (!response.IsSuccessStatusCode || !await BufferedAsync(response.Content, 64 * 1024, timeout.Token)) return null;
             using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token), cancellationToken: timeout.Token);
             var root = document.RootElement;
             var cpu = root.GetProperty("cpu");
@@ -500,6 +500,18 @@ public sealed class NodeFileClient(IConfiguration configuration) : IDisposable
             HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or HttpStatusCode.GatewayTimeout or HttpStatusCode.TooManyRequests => response.StatusCode,
             _ => HttpStatusCode.BadGateway
         };
+    }
+
+    /// <summary>
+    /// Reads a small JSON reply into memory, up to <paramref name="limit"/> bytes. The node sends JSON without a
+    /// Content-Length, so the header cannot be required: the size is enforced while reading.
+    /// </summary>
+    private static async Task<bool> BufferedAsync(HttpContent content, int limit, CancellationToken token)
+    {
+        if (content.Headers.ContentLength > limit) return false;
+        try { await content.LoadIntoBufferAsync(limit, token); }
+        catch (HttpRequestException) { return false; }
+        return content.Headers.ContentLength is > 0;
     }
 
     private async Task<(HttpStatusCode Status, byte[]? Bytes)> ReadAsync(Guid nodeId, string route, string? path,

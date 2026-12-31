@@ -50,6 +50,7 @@ public class NodeService : INodeService
         var endpoint = DockerEnrollment.CanonicalEndpoint(enrolled.Endpoint);
         ValidateNode(request.Name, request.Fqdn, request.TotalMemory ?? 0, request.TotalDisk ?? 0,
             request.MemoryOverallocate ?? 0, request.DiskOverallocate ?? 0, request.DaemonPort ?? 8080, request.SftpPort ?? 2022);
+        var publicAddress = NormalizePublicAddress(request.PublicAddress);
 
         if (await _context.Nodes.AnyAsync(n => n.Fqdn == request.Fqdn || n.DockerEndpoint == endpoint))
         {
@@ -62,6 +63,7 @@ public class NodeService : INodeService
             Name = request.Name,
             Description = request.Description ?? "",
             Fqdn = request.Fqdn,
+            PublicAddress = publicAddress,
             DaemonPort = request.DaemonPort ?? 8080,
             SftpPort = request.SftpPort ?? 2022,
             UseSsl = request.UseSsl ?? false,
@@ -113,6 +115,7 @@ public class NodeService : INodeService
             }
             node.Fqdn = request.Fqdn;
         }
+        if (request.PublicAddress is not null) node.PublicAddress = NormalizePublicAddress(request.PublicAddress);
         if (request.DaemonPort.HasValue) node.DaemonPort = request.DaemonPort.Value;
         if (request.SftpPort.HasValue) node.SftpPort = request.SftpPort.Value;
         if (request.UseSsl.HasValue) node.UseSsl = request.UseSsl.Value;
@@ -156,12 +159,14 @@ public class NodeService : INodeService
         return true;
     }
 
-    public async Task<PagedResult<AllocationDto>> GetNodeAllocationsAsync(Guid nodeId, int page = 1, int pageSize = 50)
+    public async Task<PagedResult<AllocationDto>> GetNodeAllocationsAsync(Guid nodeId, int page = 1, int pageSize = 50, string? status = null)
     {
         (page, pageSize) = Common.Pagination.Resolve(page, pageSize);
         var query = _context.Allocations
             .Include(a => a.Server)
             .Where(a => a.NodeId == nodeId);
+        if (status == "free") query = query.Where(a => !a.IsAssigned && a.ServerId == null);
+        else if (status == "assigned") query = query.Where(a => a.IsAssigned || a.ServerId != null);
         var total = await query.CountAsync();
         var allocations = await query.OrderBy(a => a.Port).ThenBy(a => a.Id)
             .Skip(Common.Pagination.Skip(page, pageSize)).Take(pageSize)
@@ -186,14 +191,21 @@ public class NodeService : INodeService
         if (node == null) return false;
 
         var endPort = request.EndPort ?? request.StartPort;
-        if (!IPAddress.TryParse(request.IpAddress, out _) || request.StartPort < 1024 || endPort > 65535 ||
-            endPort < request.StartPort || (long)endPort - request.StartPort + 1 > SecurityLimits.MaxAllocations || request.Alias?.Length > 100)
-            throw new ValidationException("Allocation batches must contain 1 to 100 valid ports on a valid IP address.");
-        var existing = await _context.Allocations.Where(a => a.NodeId == request.NodeId && a.IpAddress == request.IpAddress &&
-            a.Port >= request.StartPort && a.Port <= endPort).Select(a => a.Port).ToListAsync();
+        if (request.StartPort < 1024 || endPort > 65535 || endPort < request.StartPort ||
+            (long)endPort - request.StartPort + 1 > SecurityLimits.MaxAllocations)
+            throw new ValidationException($"A batch must contain 1 to {SecurityLimits.MaxAllocations} ports between 1024 and 65535.");
+        var alias = string.IsNullOrWhiteSpace(request.Alias) ? null : request.Alias.Trim();
+        if (!SecurityLimits.ValidPublicAddress(alias))
+            throw new ValidationException("The public address must be an IP or a domain name, without http://, a path, a port or spaces.");
+        // Servers bind to the node's own address, so every allocation of the node must use it; an omitted IP means that address.
+        var bind = BindAddressOf(node) ?? throw new ValidationException("This node has no enrolled game address yet.");
+        if (!string.IsNullOrWhiteSpace(request.IpAddress) && request.IpAddress.Trim() != bind)
+            throw new ValidationException("Allocations must use the node's game address.");
+        var existing = (await _context.Allocations.Where(a => a.NodeId == request.NodeId && a.IpAddress == bind &&
+            a.Port >= request.StartPort && a.Port <= endPort).Select(a => a.Port).ToListAsync()).ToHashSet();
         for (var port = request.StartPort; port <= endPort; port++)
             if (!existing.Contains(port)) _context.Allocations.Add(new Allocation { NodeId = request.NodeId,
-                IpAddress = request.IpAddress, Port = port, Alias = request.Alias });
+                IpAddress = bind, Port = port, Alias = alias });
 
         await DiagnosticLog.RunAsync(_logger, DiagnosticPoints.DatabaseWrite, () => _context.SaveChangesAsync());
         return true;
@@ -212,6 +224,30 @@ public class NodeService : INodeService
         _context.Allocations.Remove(allocation);
         await DiagnosticLog.RunAsync(_logger, DiagnosticPoints.DatabaseWrite, () => _context.SaveChangesAsync());
         return true;
+    }
+
+    public async Task<bool> UpdateAllocationAliasAsync(Guid id, string? alias)
+    {
+        var allocation = await _context.Allocations.FindAsync(id);
+        if (allocation == null) return false;
+        var value = string.IsNullOrWhiteSpace(alias) ? null : alias.Trim();
+        if (!SecurityLimits.ValidPublicAddress(value))
+            throw new ValidationException("The public address must be an IP or a domain name, without http://, a path, a port or spaces.");
+        allocation.Alias = value;
+        await DiagnosticLog.RunAsync(_logger, DiagnosticPoints.DatabaseWrite, () => _context.SaveChangesAsync());
+        return true;
+    }
+
+    /// <summary>Removes the free ports of a range; ports in use are left alone. Returns how many were removed.</summary>
+    public async Task<int> DeleteFreeAllocationsAsync(Guid nodeId, int startPort, int endPort)
+    {
+        if (startPort < 1 || endPort > 65535 || endPort < startPort)
+            throw new ValidationException("Invalid port range.");
+        var free = await _context.Allocations.Where(a => a.NodeId == nodeId && a.Port >= startPort && a.Port <= endPort &&
+            !a.IsAssigned && a.ServerId == null).ToListAsync();
+        _context.Allocations.RemoveRange(free);
+        await DiagnosticLog.RunAsync(_logger, DiagnosticPoints.DatabaseWrite, () => _context.SaveChangesAsync());
+        return free.Count;
     }
 
     public async Task<NodeConnectionTestResult> TestNodeConnectionAsync(string dockerEndpoint)
@@ -335,6 +371,23 @@ public class NodeService : INodeService
         MemoryCapacity = NodeResources.Capacity(node.TotalMemory, node.MemoryOverallocate, node.ReservedMemory),
         DiskCapacity = NodeResources.Capacity(node.TotalDisk, node.DiskOverallocate, node.ReservedDisk),
         CpuCapacityPercent = _enrollment.GetCpuCapacity(node.DockerEndpoint),
-        AllocatedCpuPercent = reserved.Cpu
+        AllocatedCpuPercent = reserved.Cpu,
+        PublicAddress = node.PublicAddress,
+        BindAddress = BindAddressOf(node)
     };
+
+    private string? BindAddressOf(Node node)
+    {
+        try { return _enrollment.RequireNode(node.DockerEndpoint).GameBindAddress; }
+        catch (Exception ex) when (ex is ValidationException or InvalidOperationException) { return null; }
+    }
+
+    /// <summary>Empty clears the public address; anything else must be a bare IP or domain.</summary>
+    private static string? NormalizePublicAddress(string? value)
+    {
+        var trimmed = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        if (!SecurityLimits.ValidPublicAddress(trimmed))
+            throw new ValidationException("The public address must be an IP or a domain name, without http://, a path, a port or spaces.");
+        return trimmed;
+    }
 }

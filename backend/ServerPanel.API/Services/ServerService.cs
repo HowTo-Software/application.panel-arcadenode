@@ -43,6 +43,7 @@ public class ServerService : IServerService
         var query = _context.Servers
             .Include(s => s.Owner)
             .Include(s => s.Node)
+            .Include(s => s.Allocations)
             .OrderByDescending(s => s.CreatedAt);
 
         var total = await query.CountAsync();
@@ -58,6 +59,7 @@ public class ServerService : IServerService
         var query = _context.Servers
             .Include(s => s.Owner)
             .Include(s => s.Node)
+            .Include(s => s.Allocations)
             .Where(s => s.OwnerId == userId || _context.ServerMembers.Any(member => member.ServerId == s.Id && member.UserId == userId))
             .OrderByDescending(s => s.CreatedAt);
 
@@ -74,6 +76,7 @@ public class ServerService : IServerService
         var server = await _context.Servers.AsNoTracking()
             .Include(s => s.Owner)
             .Include(s => s.Node)
+            .Include(s => s.Allocations)
             .FirstOrDefaultAsync(s => s.Id == id);
 
         return server == null ? null : MapToDto(server);
@@ -84,6 +87,7 @@ public class ServerService : IServerService
         var server = await _context.Servers
             .Include(s => s.Owner)
             .Include(s => s.Node)
+            .Include(s => s.Allocations)
             .FirstOrDefaultAsync(s => s.Identifier == identifier);
 
         return server == null ? null : MapToDto(server);
@@ -134,20 +138,8 @@ public class ServerService : IServerService
             EnvironmentVariables = JsonSerializer.Serialize(request.EnvironmentVariables ?? new()),
             OwnerId = ownerId, NodeId = node.Id, EggId = approvedEggId ?? request.EggId, Status = ServerStatus.Installing
         };
-        if (secondary.Length > 0)
-        {
-            var pool = await _context.Allocations.Where(a => a.NodeId == node.Id && a.IpAddress == enrolled.GameBindAddress &&
-                secondary.Contains(a.Port) && a.ServerId == null).ToDictionaryAsync(a => a.Port);
-            foreach (var port in secondary)
-            {
-                var allocation = pool.GetValueOrDefault(port) ?? new Allocation
-                {
-                    NodeId = node.Id, IpAddress = enrolled.GameBindAddress, Port = port
-                };
-                allocation.IsAssigned = true;
-                server.Allocations.Add(allocation);
-            }
-        }
+        // The main port is an allocation too, so it can carry its own public address and never shows as free.
+        await SyncAllocationsAsync(server, node.Id, enrolled.GameBindAddress, ports);
         _context.Servers.Add(server);
         await DiagnosticLog.RunAsync(_logger, DiagnosticPoints.DatabaseWrite, () => _context.SaveChangesAsync());
         try
@@ -300,21 +292,7 @@ public class ServerService : IServerService
         {
             server.ContainerId = newContainer;
             node.ReservationVersion = Guid.NewGuid();
-            var wanted = secondary.ToHashSet();
-            foreach (var allocation in server.Allocations.Where(a => !wanted.Contains(a.Port)).ToList())
-            {
-                allocation.ServerId = null;
-                allocation.IsAssigned = false;
-            }
-            var held = server.Allocations.Where(a => a.ServerId == server.Id).Select(a => a.Port).ToHashSet();
-            var pool = await _context.Allocations.Where(a => a.NodeId == node.Id && a.IpAddress == enrolled.GameBindAddress &&
-                wanted.Contains(a.Port) && a.ServerId == null).ToDictionaryAsync(a => a.Port);
-            foreach (var wantedPort in wanted.Where(p => !held.Contains(p)))
-            {
-                var allocation = pool.GetValueOrDefault(wantedPort) ?? new Allocation { NodeId = node.Id, IpAddress = enrolled.GameBindAddress, Port = wantedPort };
-                allocation.IsAssigned = true;
-                server.Allocations.Add(allocation);
-            }
+            await SyncAllocationsAsync(server, node.Id, enrolled.GameBindAddress, requested);
             await DiagnosticLog.RunAsync(_logger, DiagnosticPoints.DatabaseWrite, () => _context.SaveChangesAsync());
         }
         catch
@@ -399,6 +377,33 @@ public class ServerService : IServerService
         return true;
     }
 
+    /// <summary>Makes the server hold exactly these ports (main and extra): frees the others, takes the pool rows or creates them.</summary>
+    private async Task SyncAllocationsAsync(GameServer server, Guid nodeId, string bindAddress, IReadOnlyCollection<int> ports)
+    {
+        var wanted = ports.ToHashSet();
+        foreach (var allocation in server.Allocations.Where(a => !wanted.Contains(a.Port)).ToList())
+        {
+            allocation.ServerId = null;
+            allocation.IsAssigned = false;
+            server.Allocations.Remove(allocation);
+        }
+        var held = server.Allocations.Select(a => a.Port).ToHashSet();
+        var pool = await _context.Allocations.Where(a => a.NodeId == nodeId && a.IpAddress == bindAddress &&
+            wanted.Contains(a.Port) && a.ServerId == null).ToDictionaryAsync(a => a.Port);
+        foreach (var port in wanted.Where(p => !held.Contains(p)))
+        {
+            var allocation = pool.GetValueOrDefault(port) ?? new Allocation { NodeId = nodeId, IpAddress = bindAddress, Port = port };
+            allocation.IsAssigned = true;
+            server.Allocations.Add(allocation);
+        }
+    }
+
+    /// <summary>What players connect to: the main port's own address, else the node's public address, else its FQDN.</summary>
+    private static string DisplayAddress(GameServer server) =>
+        server.Allocations.FirstOrDefault(a => a.Port == server.Port)?.Alias is { Length: > 0 } alias ? alias
+        : server.Node?.PublicAddress is { Length: > 0 } publicAddress ? publicAddress
+        : server.Node?.Fqdn ?? server.IpAddress;
+
     private static ServerDto MapToDto(GameServer server) => new(
         server.Id,
         server.Name,
@@ -411,7 +416,7 @@ public class ServerService : IServerService
         server.CpuLimit,
         server.DiskLimit,
         server.Port,
-        server.Node?.Fqdn ?? server.IpAddress, // Use node's public IP/FQDN instead of 0.0.0.0
+        DisplayAddress(server),
         server.Status,
         server.IsSuspended,
         server.CreatedAt,

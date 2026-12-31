@@ -150,10 +150,10 @@ public class NodesController : ControllerBase
     /// </summary>
     [HttpGet("{id:guid}/allocations")]
     [ProducesResponseType(typeof(IEnumerable<AllocationDto>), 200)]
-    public async Task<IActionResult> GetAllocations(Guid id, int? page = null, int? pageSize = null)
+    public async Task<IActionResult> GetAllocations(Guid id, int? page = null, int? pageSize = null, [FromQuery] string? status = null)
     {
         var paging = ServerPanel.API.Common.Pagination.Resolve(page, pageSize);
-        var allocations = await _nodeService.GetNodeAllocationsAsync(id, paging.Page, paging.PageSize);
+        var allocations = await _nodeService.GetNodeAllocationsAsync(id, paging.Page, paging.PageSize, status);
         Response.ApplyPaginationHeaders(allocations);
         return Ok(allocations.Items);
     }
@@ -176,6 +176,23 @@ public class NodesController : ControllerBase
 
         return Created("", new { message = "Allocations created successfully" });
     }
+
+    /// <summary>
+    /// Change the public address (IP or domain) players see for one port
+    /// </summary>
+    [HttpPut("allocations/{allocationId:guid}")]
+    [ProducesResponseType(204)]
+    [ProducesResponseType(404)]
+    public async Task<IActionResult> UpdateAllocation(Guid allocationId, [FromBody] UpdateAllocationRequest request) =>
+        await _nodeService.UpdateAllocationAliasAsync(allocationId, request.Alias) ? NoContent() : NotFound();
+
+    /// <summary>
+    /// Remove the free ports of a range (ports in use are kept)
+    /// </summary>
+    [HttpDelete("{id:guid}/allocations")]
+    [ProducesResponseType(200)]
+    public async Task<IActionResult> DeleteFreeAllocations(Guid id, [FromQuery] int start, [FromQuery] int end) =>
+        Ok(new { removed = await _nodeService.DeleteFreeAllocationsAsync(id, start, end) });
 
     /// <summary>
     /// Delete an allocation

@@ -132,6 +132,10 @@ export interface Node {
   name: string
   description: string
   fqdn: string
+  /** What players see instead of the machine's own address. Null while the node still shows its FQDN. */
+  publicAddress?: string | null
+  /** The node's game address (admin only); every port of the node uses it. */
+  bindAddress?: string | null
   daemonPort: number
   sftpPort: number
   useSsl: boolean
@@ -252,6 +256,7 @@ export interface CreateNodeRequest {
   memoryOverallocate?: number
   diskOverallocate?: number
   dockerEndpoint?: string
+  publicAddress?: string
 }
 
 export interface NodeConnectionTestResult {

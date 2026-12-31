@@ -1,26 +1,19 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AxiosError } from 'axios'
 import api from '@/lib/httpClient'
 import type { Server } from '@/types'
-
+import { WorkshopCards, WorkshopDetails } from '@/components/mods/WorkshopCatalog'
+import {
+  addSelection, moveValue, parseManualModIds, removeSelection, sameList, toggleModId, uniqueValues, type WorkshopItem,
+} from '@/lib/mods/workshopSelection'
 import { useI18n, msg, translate, formatNumber } from '@/i18n'
-interface WorkshopItem {
-  workshopId: string
-  name: string
-  image: string | null
-  description: string
-  tags: string[]
-  subscriptions: number | null
-  modIds: string[]
-  modIdSource: 'steam_metadata' | 'workshop_description' | 'unknown'
-}
 
 interface ModsState {
   supported: boolean
   game: string
   configFound?: boolean
-  searchEnabled: boolean
+  path?: string
   status?: string
   canEdit?: boolean
   workshopIds?: string[]
@@ -28,18 +21,24 @@ interface ModsState {
   revision?: string
 }
 
-interface Collection {
-  collectionId: string
-  name: string
-  total: number
-  items: WorkshopItem[]
-  unavailableIds: string[]
-}
-
+interface CatalogPage { items: WorkshopItem[]; total: number; page: number; perPage: number; direct?: boolean }
+interface Collection { collectionId: string; name: string; total: number; items: WorkshopItem[]; unavailableIds: string[] }
 interface InstalledMod { workshopId: string; modId: string; name: string | null; require: string[] }
 interface InstalledState { items: InstalledMod[]; missingRequirements: { mod: string; requires: string }[] }
 interface LogMod { mod: string; occurrences: number; recommendation: 'check_dependencies' | 'update_or_remove' | 'investigate'; modId: string | null; workshopId: string | null }
 interface LogState { file: string; mods: LogMod[] }
+
+type BrowseMode = 'trending' | 'most_subscribed' | 'recent'
+type CatalogMode = BrowseMode | 'installed' | 'search'
+
+const browseTabs: [BrowseMode, string][] = [
+  ['trending', msg('Mods em alta')],
+  ['most_subscribed', msg('Mais inscritos')],
+  ['recent', msg('Atualizados recentemente')],
+]
+
+// Steam's own tag names: they are sent to Steam as they are.
+const categories = ['Build 42', 'Build 41', 'Framework', 'Map', 'Items', 'Clothing/Armor', 'Building', 'Food', 'Farming', 'Interface', 'Balance', 'Language/Translation']
 
 const adviceLabel: Record<LogMod['recommendation'], string> = {
   check_dependencies: msg('Arquivos não encontrados: confira se as dependências deste mod estão instaladas.'),
@@ -47,59 +46,106 @@ const adviceLabel: Record<LogMod['recommendation'], string> = {
   investigate: msg('Poucos erros: observe e investigue antes de remover.'),
 }
 
-const sourceLabel: Record<WorkshopItem['modIdSource'], string> = {
-  steam_metadata: msg('Detectado nos metadados da Steam'),
-  workshop_description: msg('Detectado na descrição da Workshop'),
-  unknown: msg('Não detectado'),
-}
-
 const messageOf = (error: unknown, fallback: string) =>
   error instanceof AxiosError && typeof error.response?.data?.message === 'string' ? translate(error.response.data.message) : fallback
 
-const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((value, index) => value === b[index])
+const placeholderItem = (workshopId: string, name: string): WorkshopItem =>
+  ({ workshopId, name, image: null, description: '', tags: [], subscriptions: null, score: null, updatedAt: null, modIds: [], modIdSource: 'unknown' })
+
+const card = 'rounded-xl border border-panel-border bg-panel-card p-4'
+const field = 'min-w-0 flex-1 rounded-lg border border-panel-border bg-panel-dark px-3 py-2 text-sm'
+const chip = (active: boolean) =>
+  `rounded-full border px-3 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-40 ${active ? 'border-emerald-400 bg-emerald-400/10 text-emerald-200' : 'border-panel-border text-gray-300 hover:border-gray-500'}`
+const warningBox = 'rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200'
 
 export function ServerMods({ server }: { server: Server }) {
   const { t } = useI18n()
   const queryClient = useQueryClient()
   const base = `/servers/${server.id}/mods`
   const state = useQuery({ queryKey: ['mods', server.id], queryFn: async () => (await api.get<ModsState>(base)).data })
+
   const [workshopIds, setWorkshopIds] = useState<string[]>([])
   const [modIds, setModIds] = useState<string[]>([])
-  const [known, setKnown] = useState<Record<string, WorkshopItem>>({})
   const [revision, setRevision] = useState('')
+  const [known, setKnown] = useState<Record<string, WorkshopItem>>({})
+  const [chosenMode, setChosenMode] = useState<CatalogMode | null>(null)
   const [search, setSearch] = useState('')
-  const [results, setResults] = useState<WorkshopItem[]>([])
-  const [searchMessage, setSearchMessage] = useState('')
+  const [submitted, setSubmitted] = useState('')
+  const [tags, setTags] = useState<string[]>([])
+  const [selected, setSelected] = useState<Map<string, WorkshopItem>>(new Map())
+  const [detail, setDetail] = useState<WorkshopItem | null>(null)
   const [collectionLink, setCollectionLink] = useState('')
-  const [collection, setCollection] = useState<Collection | null>(null)
   const [manualMod, setManualMod] = useState('')
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [notice, setNotice] = useState('')
 
-  // Start the editable draft from what the server's file currently says.
+  // The draft follows the server's file, but never loses unsaved edits: the game rewrites its ini while starting.
+  const serverLists = useRef<{ workshopIds: string[]; modIds: string[] } | null>(null)
+  const draft = useRef({ workshopIds, modIds })
+  draft.current = { workshopIds, modIds }
+  const [changedOutside, setChangedOutside] = useState(false)
+  const adopt = useCallback((lists: { workshopIds: string[]; modIds: string[] }) => {
+    serverLists.current = lists
+    setWorkshopIds(lists.workshopIds)
+    setModIds(lists.modIds)
+    setChangedOutside(false)
+  }, [])
   useEffect(() => {
     if (!state.data?.configFound) return
-    setWorkshopIds(state.data.workshopIds ?? [])
-    setModIds(state.data.modIds ?? [])
     setRevision(state.data.revision ?? '')
-  }, [state.data])
+    const next = { workshopIds: state.data.workshopIds ?? [], modIds: state.data.modIds ?? [] }
+    const previous = serverLists.current
+    const same = (a: typeof next, b: typeof next) => sameList(a.workshopIds, b.workshopIds) && sameList(a.modIds, b.modIds)
+    if (!previous || same(draft.current, previous) || same(draft.current, next)) adopt(next)
+    else if (!same(previous, next)) { serverLists.current = next; setChangedOutside(true) }
+  }, [state.data, adopt])
+
+  const canEdit = state.data?.canEdit === true
+  const running = state.data?.status === 'Running'
+  const mode: CatalogMode = chosenMode ?? 'trending'
+
+  const remember = useCallback((items: WorkshopItem[]) => {
+    setKnown((current) => ({ ...current, ...Object.fromEntries(items.map((item) => [item.workshopId, item])) }))
+  }, [])
+
+  const catalog = useInfiniteQuery({
+    queryKey: ['mods-catalog', server.id, mode, mode === 'search' ? submitted : '', mode === 'search' ? '' : tags.join('|')],
+    enabled: state.data?.configFound === true && mode !== 'installed',
+    initialPageParam: 1,
+    retry: false,
+    staleTime: 2 * 60_000,
+    queryFn: async ({ pageParam }) => {
+      const data = mode === 'search'
+        ? (await api.get<CatalogPage>(`${base}/workshop/lookup`, { params: { q: submitted, page: pageParam } })).data
+        : (await api.get<CatalogPage>(`${base}/workshop/browse`, { params: { mode, page: pageParam, tags }, paramsSerializer: { indexes: null } })).data
+      remember(data.items)
+      return data
+    },
+    getNextPageParam: (last) => (!last.direct && last.page * last.perPage < last.total ? last.page + 1 : undefined),
+  })
 
   const installedKey = (state.data?.workshopIds ?? []).join(',')
   const details = useQuery({
     queryKey: ['mods-details', server.id, installedKey],
     enabled: !!installedKey,
-    queryFn: async () => (await api.post<{ items: WorkshopItem[] }>(`${base}/workshop/details`, { ids: state.data?.workshopIds ?? [] })).data.items,
+    retry: false,
     staleTime: 10 * 60_000,
+    queryFn: async () => {
+      // The details endpoint takes up to 100 items per request.
+      const ids = state.data?.workshopIds ?? []
+      const items: WorkshopItem[] = []
+      for (let start = 0; start < ids.length; start += 100)
+        items.push(...(await api.post<{ items: WorkshopItem[] }>(`${base}/workshop/details`, { ids: ids.slice(start, start + 100) })).data.items)
+      return items
+    },
   })
-  useEffect(() => {
-    if (!details.data) return
-    setKnown((current) => ({ ...current, ...Object.fromEntries(details.data.map((item) => [item.workshopId, item])) }))
-  }, [details.data])
+  useEffect(() => { if (details.data) remember(details.data) }, [details.data, remember])
 
   const installed = useQuery({
     queryKey: ['mods-installed', server.id],
     enabled: !!state.data?.configFound,
     retry: false,
-    staleTime: 5 * 60_000,
+    staleTime: 30_000,
     queryFn: async () => (await api.get<InstalledState>(`${base}/installed`)).data,
   })
   const logAdvice = useQuery({
@@ -109,84 +155,113 @@ export function ServerMods({ server }: { server: Server }) {
     queryFn: async () => (await api.get<LogState>(`/servers/${server.id}/assistant/log-report`)).data,
   })
 
-  const canEdit = state.data?.canEdit === true
-  const dirty = !!state.data?.configFound && (!sameList(workshopIds, state.data.workshopIds ?? []) || !sameList(modIds, state.data.modIds ?? []))
-  // A Workshop item without a Mod ID in the list downloads but never loads.
-  const withoutModId = useMemo(() => workshopIds.filter((id) => {
-    const item = known[id]
-    return item && item.modIds.length > 0 && !item.modIds.some((mod) => modIds.includes(mod))
-  }), [workshopIds, known, modIds])
+  // Mod IDs of an item: what Steam announces plus what its downloaded mod.info files declare.
+  const diskMods = useMemo(() => {
+    const map: Record<string, string[]> = {}
+    for (const mod of installed.data?.items ?? []) (map[mod.workshopId] ??= []).push(mod.modId)
+    return map
+  }, [installed.data])
+  const modsOf = useCallback((id: string) => uniqueValues([...(known[id]?.modIds ?? []), ...(diskMods[id] ?? [])]), [known, diskMods])
+  const nameOf = (id: string) => known[id]?.name ?? t('Item {id}', { id })
 
-  const lookup = useMutation({
-    mutationFn: async (query: string) => (await api.get<{ items: WorkshopItem[] }>(`${base}/workshop/lookup`, { params: { q: query, page: 1 } })).data.items,
-    onSuccess: (items) => {
-      setResults(items)
-      setSearchMessage(items.length ? '' : t('Nada encontrado.'))
-      setKnown((current) => ({ ...current, ...Object.fromEntries(items.map((item) => [item.workshopId, item])) }))
-    },
-    onError: (error) => { setResults([]); setSearchMessage(messageOf(error, t('Não foi possível consultar a Workshop.'))) },
-  })
+  const dirty = !!state.data?.configFound && (!sameList(workshopIds, state.data.workshopIds ?? []) || !sameList(modIds, state.data.modIds ?? []))
+  const configured = useMemo(() => new Set(workshopIds), [workshopIds])
+  // A Workshop item with known Mod IDs but none in the list downloads and never loads.
+  const withoutModId = workshopIds.filter((id) => modsOf(id).length > 0 && !modsOf(id).some((mod) => modIds.includes(mod)))
+
+  // Nothing is known about these yet: the game downloads them, and their mod.info then names the Mod IDs.
+  const unknownModId = workshopIds.filter((id) => modsOf(id).length === 0)
+
   const importCollection = useMutation({
     mutationFn: async (link: string) => (await api.post<Collection>(`${base}/workshop/collection`, { link })).data,
-    onSuccess: (data) => {
-      setCollection(data)
-      setKnown((current) => ({ ...current, ...Object.fromEntries(data.items.map((item) => [item.workshopId, item])) }))
-    },
-    onError: () => setCollection(null),
+    onSuccess: (data) => remember(data.items),
   })
+
   const save = useMutation({
-    mutationFn: async () => (await api.put<{ workshopIds: string[]; modIds: string[]; revision: string }>(base, { workshopIds, modIds, revision })).data,
-    onSuccess: async () => {
-      setNotice(t('Mods salvos. Inicie o servidor para aplicá-los.'))
+    mutationFn: async (restart: boolean) => {
+      await api.put(base, { workshopIds, modIds, revision })
+      if (!restart) return { restarted: false, restartError: '' }
+      try {
+        const { data } = await api.post(`/servers/${server.id}/power`, { action: 'restart' }, { timeout: 145_000 })
+        if (data?.success === false)
+          return { restarted: false, restartError: t('A lista foi salva, mas o servidor não confirmou o reinício. Se o jogo travou, use Forçar parada e inicie de novo.') }
+        return { restarted: true, restartError: '' }
+      } catch (error) {
+        return { restarted: false, restartError: messageOf(error, t('A lista foi salva, mas não foi possível reiniciar o servidor.')) }
+      }
+    },
+    onSuccess: async (result) => {
+      setNotice(result.restartError || (result.restarted ? t('Mods salvos; reinício solicitado.') : t('Mods salvos. Eles valem a partir do próximo início do servidor.')))
       await queryClient.invalidateQueries({ queryKey: ['mods', server.id] })
+      await queryClient.invalidateQueries({ queryKey: ['mods-installed', server.id] })
     },
     onError: async (error) => {
       if (error instanceof AxiosError && error.response?.data?.code === 'revision') await queryClient.invalidateQueries({ queryKey: ['mods', server.id] })
     },
   })
 
-  function addItem(item: WorkshopItem) {
+  function addItems(items: WorkshopItem[]) {
+    let next = { workshopIds, modIds }
+    for (const item of items)
+      next = addSelection(next.workshopIds, next.modIds, item.workshopId, uniqueValues([...item.modIds, ...(diskMods[item.workshopId] ?? [])]))
+    remember(items)
     setNotice('')
-    setWorkshopIds((current) => current.includes(item.workshopId) ? current : [...current, item.workshopId])
-    setModIds((current) => [...current, ...item.modIds.filter((mod) => !current.includes(mod))])
+    setWorkshopIds(next.workshopIds)
+    setModIds(next.modIds)
   }
 
-  function removeItem(id: string) {
-    setNotice('')
-    setWorkshopIds((current) => current.filter((value) => value !== id))
-    // Remove only the Mod IDs this item brought, unless another installed item also provides them.
-    const mine = known[id]?.modIds ?? []
-    const others = new Set(workshopIds.filter((value) => value !== id).flatMap((value) => known[value]?.modIds ?? []))
-    setModIds((current) => current.filter((mod) => !mine.includes(mod) || others.has(mod)))
-  }
-
-  /** Takes a mod out of the draft (it is only saved when the owner saves), and its Workshop item when nothing else of it stays. */
-  function removeFromLog(mod: LogMod) {
-    if (!mod.modId) return
-    if (!window.confirm(t('Remover "{mod}" da lista de mods? A alteração só vale depois de salvar, com o servidor parado.', { mod: mod.mod }))) return
-    setNotice('')
-    const remaining = modIds.filter((value) => value !== mod.modId)
-    setModIds(remaining)
-    const siblings = (installed.data?.items ?? []).filter((item) => item.workshopId === mod.workshopId).map((item) => item.modId)
-    if (mod.workshopId && !siblings.some((id) => remaining.includes(id))) setWorkshopIds((current) => current.filter((value) => value !== mod.workshopId))
-  }
-
-  function move(index: number, direction: -1 | 1) {
-    setModIds((current) => {
-      const target = index + direction
-      if (target < 0 || target >= current.length) return current
-      const next = [...current]
-      ;[next[index], next[target]] = [next[target], next[index]]
+  function toggleSelected(item: WorkshopItem) {
+    setSelected((current) => {
+      const next = new Map(current)
+      if (!next.delete(item.workshopId)) next.set(item.workshopId, item)
       return next
     })
   }
 
+  function removeItem(id: string) {
+    const next = removeSelection(workshopIds, modIds, id, modsOf)
+    setNotice('')
+    setWorkshopIds(next.workshopIds)
+    setModIds(next.modIds)
+  }
+
+  function activateTyped(id: string) {
+    const values = parseManualModIds(drafts[id] ?? '')
+    if (!values.length) return
+    setModIds((current) => uniqueValues([...current, ...values]))
+    setDrafts((current) => ({ ...current, [id]: '' }))
+  }
+
   function addManual(event: FormEvent) {
     event.preventDefault()
-    const value = manualMod.trim()
-    if (!value || value.includes(';') || value.length > 128) return
-    setModIds((current) => current.includes(value) ? current : [...current, value])
+    const values = parseManualModIds(manualMod)
+    if (!values.length) return
+    setNotice('')
+    setModIds((current) => uniqueValues([...current, ...values]))
     setManualMod('')
+  }
+
+  function runSearch(event: FormEvent) {
+    event.preventDefault()
+    if (!search.trim()) return
+    setSubmitted(search.trim())
+    setChosenMode('search')
+  }
+
+  function toggleTag(tag: string) {
+    setTags((current) => toggleModId(current, tag).slice(0, 8))
+    if (mode === 'installed' || mode === 'search') setChosenMode('trending')
+  }
+
+  /** Takes a mod out of the draft, and its Workshop item when nothing else of it stays. */
+  function removeFromLog(mod: LogMod) {
+    if (!mod.modId) return
+    if (!window.confirm(t('Remover "{mod}" da lista de mods? A alteração só vale depois de salvar.', { mod: mod.mod }))) return
+    setNotice('')
+    const remaining = modIds.filter((value) => value !== mod.modId)
+    setModIds(remaining)
+    if (mod.workshopId && !(diskMods[mod.workshopId] ?? []).some((id) => remaining.includes(id)))
+      setWorkshopIds((current) => current.filter((value) => value !== mod.workshopId))
   }
 
   if (state.isLoading) return <p className="text-sm text-gray-400">{t('Carregando mods…')}</p>
@@ -194,165 +269,229 @@ export function ServerMods({ server }: { server: Server }) {
   if (!state.data?.supported) return <p className="text-sm text-gray-400">{t('O gerenciamento de mods está disponível para o Project Zomboid.')}</p>
   if (!state.data.configFound) {
     return (
-      <section className="rounded-xl border border-panel-border bg-panel-card p-5">
+      <section className={card}>
         <h3 className="font-semibold">{t('Mods do Project Zomboid')}</h3>
         <p className="mt-2 text-sm text-gray-300">{t('A configuração do servidor ainda não foi criada. Inicie o servidor uma vez para gerar o arquivo e volte aqui.')}</p>
       </section>
     )
   }
 
+  const visible = mode === 'installed'
+    ? workshopIds.map((id) => ({ ...(known[id] ?? placeholderItem(id, nameOf(id))), modIds: modsOf(id) }))
+    : uniqueById(catalog.data?.pages.flatMap((page) => page.items) ?? [])
+  const total = catalog.data?.pages[0]?.total ?? 0
+
   return (
-    <div className="space-y-5">
-      <section className="rounded-xl border border-panel-border bg-panel-card p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="font-semibold">{t('Mods do Project Zomboid')}</h3>
-            <p className="mt-1 text-sm text-gray-400">{t('{items} da Workshop · {mods}', { items: workshopIds.length === 1 ? t('1 item') : t('{count} itens', { count: workshopIds.length }), mods: modIds.length === 1 ? t('1 mod ativo') : t('{count} mods ativos', { count: modIds.length }) })}</p>
-          </div>
-          <button className="button button-primary" disabled={!dirty || !canEdit || save.isPending} onClick={() => { setNotice(''); save.mutate() }}>
-            {save.isPending ? t('Salvando…') : t('Salvar alterações')}
-          </button>
+    <div className="space-y-4">
+      <header className={`${card} flex flex-wrap items-center justify-between gap-3`}>
+        <div className="min-w-0">
+          <h3 className="font-semibold">{t('Mods do Project Zomboid')}</h3>
+          <p className="truncate text-xs text-gray-400">{state.data.path}</p>
         </div>
-        {!canEdit && <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">{t('Pare o servidor para alterar os mods. Você pode montar a lista, mas só poderá salvá-la com o servidor parado.')}</p>}
-        {withoutModId.length > 0 && <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
-          {withoutModId.length === 1 ? t('Um item da Workshop não tem') : t('{length} itens da Workshop não têm', { length: withoutModId.length })}{' '}{t('Mod ID na lista e não será carregado pelo jogo:')}{' '}
-          {withoutModId.map((id) => known[id]?.name ?? id).join(', ')}.
-        </p>}
-        {notice && !dirty && <p role="status" className="mt-3 text-sm text-emerald-300">{notice}</p>}
-        {save.isError && <p role="alert" className="mt-3 text-sm text-red-400">{messageOf(save.error, t('Não foi possível salvar os mods.'))}</p>}
-      </section>
+        <span role="status" className="rounded-full border border-panel-border px-3 py-1 text-xs">
+          <span className={dirty ? 'text-amber-300' : 'text-emerald-300'}>● </span>{dirty ? t('Alterações pendentes') : t('Configuração sincronizada')}
+        </span>
+      </header>
 
-      <section className="rounded-xl border border-panel-border bg-panel-card p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="font-medium">{t('Recomendações pelo log')}</h4>
-          <button className="button button-secondary" disabled={logAdvice.isFetching} onClick={() => void logAdvice.refetch()}>
-            {logAdvice.isFetching ? t('Analisando…') : t('Analisar o log mais recente')}
-          </button>
+      {running && canEdit && <p role="status" className="text-sm text-gray-400">{t('Servidor ligado: a lista salva vale a partir do próximo reinício. Se ele acabou de ligar, espere o jogo terminar de carregar antes de salvar.')}</p>}
+      {!canEdit && <p role="status" className={warningBox}>{t('Os mods não podem ser alterados agora (servidor suspenso ou em instalação).')}</p>}
+      {withoutModId.length > 0 && <p role="status" className={warningBox}>
+        {withoutModId.length === 1 ? t('Um item da Workshop não tem') : t('{length} itens da Workshop não têm', { length: withoutModId.length })}{' '}{t('Mod ID na lista e não será carregado pelo jogo:')}{' '}
+        {withoutModId.map(nameOf).join(', ')}.
+      </p>}
+
+      {unknownModId.length > 0 && (
+        <div role="status" className={`${warningBox} flex flex-wrap items-center justify-between gap-2`}>
+          <span className="min-w-0 flex-1">{t('{count} item(ns) sem Mod ID. Salve e reinicie o servidor para ele baixar; depois ative o Mod ID na lista lateral.', { count: unknownModId.length })}</span>
+          <button type="button" className="button button-secondary" disabled={installed.isFetching} onClick={() => void installed.refetch()}>{installed.isFetching ? t('Lendo…') : t('Reler arquivos baixados')}</button>
         </div>
-        {logAdvice.isError && <p role="alert" className="mt-2 text-sm text-red-400">{messageOf(logAdvice.error, t('Não foi possível analisar o log.'))}</p>}
-        {logAdvice.data && logAdvice.data.mods.length === 0 && <p className="mt-2 text-sm text-emerald-300">{t('Nenhum mod com erros Lua neste log.')}</p>}
-        {logAdvice.data && logAdvice.data.mods.length > 0 && (
-          <ul className="mt-3 space-y-2">
-            {logAdvice.data.mods.map((mod) => (
-              <li key={mod.mod} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-panel-border p-3 text-sm">
-                <span className="min-w-0">
-                  <span className="block font-medium">{mod.mod} <span className="text-gray-400">· {t('{count} ocorrências', { count: formatNumber(mod.occurrences) })}</span></span>
-                  <span className="text-xs text-amber-300">{t(adviceLabel[mod.recommendation])}</span>
-                </span>
-                {mod.modId && modIds.includes(mod.modId)
-                  ? <button className="button button-secondary" disabled={!canEdit} title={canEdit ? undefined : t('Pare o servidor para alterar os mods.')} onClick={() => removeFromLog(mod)}>{t('Remover da lista')}</button>
-                  : <span className="text-xs text-gray-400">{mod.modId ? t('Já fora da lista') : t('Mod ID não encontrado nos arquivos do servidor')}</span>}
-              </li>
+      )}
+      {changedOutside && (
+        <div role="alert" className={`${warningBox} flex flex-wrap items-center justify-between gap-2`}>
+          <span className="min-w-0 flex-1">{t('A lista no servidor mudou enquanto você editava. Suas alterações foram mantidas; salvar substitui a lista do servidor.')}</span>
+          <button type="button" className="button button-secondary" onClick={() => adopt(serverLists.current!)}>{t('Descartar e carregar a do servidor')}</button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,20rem)]">
+        <main className={`${card} min-w-0 space-y-3`}>
+          <nav className="flex flex-wrap gap-2" aria-label={t('Catálogo da Workshop')}>
+            {browseTabs.map(([value, label]) => (
+              <button key={value} type="button" className={chip(mode === value)} aria-pressed={mode === value} onClick={() => setChosenMode(value)}>{t(label)}</button>
             ))}
-          </ul>
-        )}
-        {(installed.data?.missingRequirements.length ?? 0) > 0 && (
-          <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
-            {t('Dependências ausentes nos arquivos do servidor:')}{' '}{installed.data!.missingRequirements.map((item) => `${item.mod} → ${item.requires}`).join(', ')}.
-          </p>
-        )}
-      </section>
+            <button type="button" className={chip(mode === 'installed')} aria-pressed={mode === 'installed'} onClick={() => setChosenMode('installed')}>{t('Instalados')} ({workshopIds.length})</button>
+          </nav>
 
-      <section className="rounded-xl border border-panel-border bg-panel-card p-5">
-        <h4 className="font-medium">{t('Adicionar da Steam Workshop')}</h4>
-        <form className="mt-3 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); if (search.trim()) lookup.mutate(search.trim()) }}>
-          <label className="sr-only" htmlFor="workshop-search">{t('Link, número ou nome')}</label>
-          <input id="workshop-search" value={search} onChange={(event) => setSearch(event.target.value)} maxLength={300}
-            className="min-w-0 flex-1 rounded-lg border border-panel-border bg-panel-dark px-3 py-2 text-sm"
-            placeholder={state.data.searchEnabled ? t('Link, número ou nome do mod') : t('Link ou número do item da Workshop')} />
-          <button className="button button-secondary" disabled={lookup.isPending || !search.trim()}>{lookup.isPending ? t('Buscando…') : t('Buscar')}</button>
-        </form>
-        {!state.data.searchEnabled && <p className="mt-2 text-xs text-gray-400">{t('A busca por nome não está configurada. Cole o link da página do mod na Workshop.')}</p>}
-        {searchMessage && <p role="status" className="mt-2 text-sm text-gray-300">{searchMessage}</p>}
-        <ul className="mt-3 space-y-3">
-          {results.map((item) => <ItemCard key={item.workshopId} item={item} added={workshopIds.includes(item.workshopId)} onAdd={() => addItem(item)} />)}
-        </ul>
-      </section>
+          <div className="flex flex-wrap gap-1.5" aria-label={t('Categorias')}>
+            <button type="button" className={chip(tags.length === 0)} onClick={() => setTags([])}>{t('Todos')}</button>
+            {categories.map((tag) => <button key={tag} type="button" className={chip(tags.includes(tag))} aria-pressed={tags.includes(tag)} onClick={() => toggleTag(tag)}>{tag}</button>)}
+          </div>
 
-      <section className="rounded-xl border border-panel-border bg-panel-card p-5">
-        <h4 className="font-medium">{t('Importar uma coleção')}</h4>
-        <form className="mt-3 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); if (collectionLink.trim()) importCollection.mutate(collectionLink.trim()) }}>
-          <label className="sr-only" htmlFor="workshop-collection">{t('Link da coleção')}</label>
-          <input id="workshop-collection" value={collectionLink} onChange={(event) => setCollectionLink(event.target.value)} maxLength={300}
-            className="min-w-0 flex-1 rounded-lg border border-panel-border bg-panel-dark px-3 py-2 text-sm" placeholder={t('Link ou número da coleção')} />
-          <button className="button button-secondary" disabled={importCollection.isPending || !collectionLink.trim()}>{importCollection.isPending ? t('Lendo…') : t('Ler coleção')}</button>
-        </form>
-        {importCollection.isError && <p role="alert" className="mt-2 text-sm text-red-400">{messageOf(importCollection.error, t('Não foi possível ler a coleção.'))}</p>}
-        {collection && (
-          <div className="mt-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm text-gray-300"><strong>{collection.name}</strong> · {t('{available} de {total} itens disponíveis', { available: collection.items.length, total: collection.total })}</p>
-              <button className="button button-secondary" onClick={() => collection.items.forEach(addItem)}>{t('Adicionar todos')}</button>
+          <form className="flex flex-wrap gap-2" onSubmit={runSearch}>
+            <label className="sr-only" htmlFor="workshop-search">{t('Link, número ou nome')}</label>
+            <input id="workshop-search" value={search} onChange={(event) => setSearch(event.target.value)} maxLength={300} className={field}
+              placeholder={t('Link, número ou nome do mod')} />
+            <button className="button button-secondary" disabled={!search.trim()}>{t('Buscar')}</button>
+          </form>
+
+          {canEdit && (
+            <details className="rounded-lg border border-panel-border p-3">
+              <summary className="cursor-pointer text-sm font-medium">{t('Importar uma coleção')}</summary>
+              <form className="mt-3 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); if (collectionLink.trim()) importCollection.mutate(collectionLink.trim()) }}>
+                <label className="sr-only" htmlFor="workshop-collection">{t('Link da coleção')}</label>
+                <input id="workshop-collection" value={collectionLink} onChange={(event) => setCollectionLink(event.target.value)} maxLength={300} className={field} placeholder={t('Link ou número da coleção')} />
+                <button className="button button-secondary" disabled={importCollection.isPending || !collectionLink.trim()}>{importCollection.isPending ? t('Lendo…') : t('Ler coleção')}</button>
+              </form>
+              {importCollection.isError && <p role="alert" className="mt-2 text-sm text-red-400">{messageOf(importCollection.error, t('Não foi possível ler a coleção.'))}</p>}
+              {importCollection.data && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm text-gray-300"><strong>{importCollection.data.name}</strong> · {t('{available} de {total} itens disponíveis', { available: importCollection.data.items.length, total: importCollection.data.total })}</p>
+                  <button type="button" className="button button-secondary" onClick={() => addItems(importCollection.data.items)}>{t('Adicionar todos')}</button>
+                  {importCollection.data.unavailableIds.length > 0 && <p className="w-full text-xs text-gray-400">{t('Indisponíveis ou privados:')}{' '}{importCollection.data.unavailableIds.join(', ')}</p>}
+                </div>
+              )}
+            </details>
+          )}
+
+          {details.isError && <p role="status" className="text-sm text-gray-400">{messageOf(details.error, t('Não foi possível consultar a Workshop.'))}{' '}{t('A lista configurada continua disponível.')}</p>}
+          {mode !== 'installed' && catalog.isError && <p role="alert" className="text-sm text-red-400">{messageOf(catalog.error, t('Não foi possível consultar a Workshop.'))}</p>}
+          {mode !== 'installed' && total > 1 && <p className="text-xs text-gray-400">{t('{count} resultados', { count: formatNumber(total) })}</p>}
+          {mode !== 'installed' && catalog.isFetching && !visible.length
+            ? <p className="text-sm text-gray-400">{t('Buscando…')}</p>
+            : visible.length === 0
+              ? !catalog.isError && <p className="text-sm text-gray-400">{mode === 'installed' ? t('Ainda não há itens da Workshop neste servidor.') : t('Nada encontrado.')}</p>
+              : <WorkshopCards items={visible} selected={new Set(selected.keys())} configured={configured} canEdit={canEdit} onSelect={toggleSelected} onOpen={setDetail} />}
+          {mode !== 'installed' && catalog.hasNextPage && (
+            <div className="flex justify-center">
+              <button type="button" className="button button-secondary" disabled={catalog.isFetchingNextPage} onClick={() => void catalog.fetchNextPage()}>
+                {catalog.isFetchingNextPage ? t('Carregando…') : t('Carregar mais')}
+              </button>
             </div>
-            {collection.unavailableIds.length > 0 && <p className="mt-1 text-xs text-gray-400">{t('Indisponíveis ou privados:')}{' '}{collection.unavailableIds.join(', ')}</p>}
-            <ul className="mt-3 space-y-3">
-              {collection.items.map((item) => <ItemCard key={item.workshopId} item={item} added={workshopIds.includes(item.workshopId)} onAdd={() => addItem(item)} />)}
-            </ul>
+          )}
+        </main>
+
+        <aside className="min-w-0 space-y-4">
+          <section className={card}>
+            <h4 className="font-medium">{t('Itens da Workshop ({count})', { count: workshopIds.length })}</h4>
+            {workshopIds.length === 0 ? <p className="mt-2 text-sm text-gray-400">{t('Selecione mods do catálogo para preparar a configuração.')}</p> : (
+              <ul className="mt-3 max-h-[28rem] space-y-2 overflow-y-auto">
+                {workshopIds.map((id) => (
+                  <li key={id} className="flex gap-2 rounded-lg border border-panel-border bg-panel-dark p-2">
+                    {known[id]?.image
+                      ? <img src={known[id].image!} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded object-cover" />
+                      : <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-black/30 text-gray-500">♟</span>}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold">{nameOf(id)}</p>
+                      <p className="text-[11px] text-gray-500">{id}</p>
+                      {modsOf(id).length > 0 ? (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {modsOf(id).map((mod) => {
+                            const active = modIds.includes(mod)
+                            return (
+                              <button key={mod} type="button" disabled={!canEdit} aria-pressed={active} className={`max-w-full truncate ${chip(active)} !px-2 !py-0 !text-[11px]`}
+                                title={active ? t('Ativo no servidor. Clique para desativar.') : t('Inativo. Clique para ativar no servidor.')}
+                                onClick={() => { setNotice(''); setModIds((current) => toggleModId(current, mod)) }}>
+                                {active ? '✓ ' : '+ '}{mod}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      ) : canEdit && (
+                        <div className="mt-1 flex gap-1">
+                          <input value={drafts[id] ?? ''} maxLength={300} aria-label={t('Mod ID do item {id}', { id })} placeholder={t('Mod ID não detectado')}
+                            className="min-w-0 flex-1 rounded border border-panel-border bg-panel-card px-2 py-0.5 text-[11px]"
+                            onChange={(event) => setDrafts((current) => ({ ...current, [id]: event.target.value }))}
+                            onKeyDown={(event) => { if (event.key === 'Enter') activateTyped(id) }} />
+                          <button type="button" className="text-[11px] hover:underline" disabled={!drafts[id]?.trim()} onClick={() => activateTyped(id)}>{t('Ativar')}</button>
+                        </div>
+                      )}
+                    </div>
+                    {canEdit && <button type="button" className="self-start px-1 text-red-300" aria-label={t('Remover {mod}', { mod: nameOf(id) })} onClick={() => removeItem(id)}>×</button>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className={card}>
+            <h4 className="font-medium">{t('Mod IDs e ordem de carregamento ({count})', { count: modIds.length })}</h4>
+            <p className="mt-1 text-xs text-gray-400">{t('O jogo carrega os mods nesta ordem. Coloque primeiro as bibliotecas das quais outros mods dependem.')}</p>
+            {modIds.length === 0 ? <p className="mt-2 text-sm text-gray-400">{t('Nenhum mod ativo.')}</p> : (
+              <ol className="mt-2 max-h-72 divide-y divide-panel-border overflow-y-auto">
+                {modIds.map((mod, index) => (
+                  <li key={mod} className="flex items-center justify-between gap-2 py-1 text-sm">
+                    <span className="min-w-0 truncate"><span className="mr-2 text-xs text-gray-500">{index + 1}</span>{mod}</span>
+                    {canEdit && (
+                      <span className="flex shrink-0 gap-1">
+                        <button type="button" aria-label={t('Subir {mod}', { mod })} disabled={index === 0} className="px-1 disabled:opacity-30" onClick={() => setModIds((current) => moveValue(current, index, -1))}>↑</button>
+                        <button type="button" aria-label={t('Descer {mod}', { mod })} disabled={index === modIds.length - 1} className="px-1 disabled:opacity-30" onClick={() => setModIds((current) => moveValue(current, index, 1))}>↓</button>
+                        <button type="button" aria-label={t('Remover {mod}', { mod })} className="px-1 text-red-300" onClick={() => setModIds((current) => current.filter((value) => value !== mod))}>×</button>
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+            {canEdit && (
+              <form className="mt-3 flex gap-2" onSubmit={addManual}>
+                <label className="sr-only" htmlFor="manual-mod">{t('Mod ID')}</label>
+                <input id="manual-mod" value={manualMod} onChange={(event) => setManualMod(event.target.value)} maxLength={1000} className={field} placeholder={t('Mod ID(s), separados por ;')} />
+                <button className="button button-secondary" disabled={!manualMod.trim()}>{t('Adicionar')}</button>
+              </form>
+            )}
+          </section>
+
+          <section className={card}>
+            <h4 className="font-medium">{t('Recomendações pelo log')}</h4>
+            <button type="button" className="button button-secondary mt-2" disabled={logAdvice.isFetching} onClick={() => void logAdvice.refetch()}>
+              {logAdvice.isFetching ? t('Analisando…') : t('Analisar o log mais recente')}
+            </button>
+            {logAdvice.isError && <p role="alert" className="mt-2 text-sm text-red-400">{messageOf(logAdvice.error, t('Não foi possível analisar o log.'))}</p>}
+            {logAdvice.data && logAdvice.data.mods.length === 0 && <p className="mt-2 text-sm text-emerald-300">{t('Nenhum mod com erros Lua neste log.')}</p>}
+            {logAdvice.data && logAdvice.data.mods.length > 0 && (
+              <ul className="mt-3 space-y-2">
+                {logAdvice.data.mods.map((mod) => (
+                  <li key={mod.mod} className="rounded-lg border border-panel-border p-2 text-sm">
+                    <span className="block font-medium">{mod.mod} <span className="text-gray-400">· {t('{count} ocorrências', { count: formatNumber(mod.occurrences) })}</span></span>
+                    <span className="block text-xs text-amber-300">{t(adviceLabel[mod.recommendation])}</span>
+                    {mod.modId && modIds.includes(mod.modId)
+                      ? <button type="button" className="button button-secondary mt-1" disabled={!canEdit} onClick={() => removeFromLog(mod)}>{t('Remover da lista')}</button>
+                      : <span className="text-xs text-gray-400">{mod.modId ? t('Já fora da lista') : t('Mod ID não encontrado nos arquivos do servidor')}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {(installed.data?.missingRequirements.length ?? 0) > 0 && (
+              <p role="status" className={`mt-3 ${warningBox}`}>
+                {t('Dependências ausentes nos arquivos do servidor:')}{' '}{installed.data!.missingRequirements.map((item) => `${item.mod} → ${item.requires}`).join(', ')}.
+              </p>
+            )}
+          </section>
+        </aside>
+      </div>
+
+      {canEdit && (
+        <footer className="sticky bottom-0 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-panel-border bg-panel-card/95 p-3 backdrop-blur">
+          <div className="min-w-0 text-sm">
+            <strong>{t('Selecionados: {count}', { count: selected.size })}</strong>
+            {notice && !dirty && <p role="status" className="text-emerald-300">{notice}</p>}
+            {save.isError && <p role="alert" className="text-red-400">{messageOf(save.error, t('Não foi possível salvar os mods.'))}</p>}
           </div>
-        )}
-      </section>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="button button-secondary" disabled={!selected.size} onClick={() => { addItems(Array.from(selected.values())); setSelected(new Map()) }}>{t('Adicionar selecionados')}</button>
+            <button type="button" className={`button ${running ? 'button-secondary' : 'button-primary'}`} disabled={!dirty || save.isPending} onClick={() => { setNotice(''); save.mutate(false) }}>
+              {save.isPending ? t('Salvando…') : t('Salvar alterações')}
+            </button>
+            {running && <button type="button" className="button button-primary" disabled={!dirty || save.isPending} onClick={() => { setNotice(''); save.mutate(true) }}>{t('Salvar e reiniciar')}</button>}
+          </div>
+        </footer>
+      )}
 
-      <section className="rounded-xl border border-panel-border bg-panel-card p-5">
-        <h4 className="font-medium">{t('Itens da Workshop ({count})', { count: workshopIds.length })}</h4>
-        {workshopIds.length === 0 ? <p className="mt-2 text-sm text-gray-400">{t('Nenhum item da Workshop.')}</p> : (
-          <ul className="mt-3 divide-y divide-panel-border">
-            {workshopIds.map((id) => (
-              <li key={id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <span className="min-w-0">
-                  <span className="block truncate">{known[id]?.name ?? (details.isLoading ? t('Carregando…') : t('Item {id}', { id }))}</span>
-                  <span className="text-xs text-gray-400">{id}{known[id] && known[id].modIds.length > 0 ? ` · ${known[id].modIds.join(', ')}` : ''}</span>
-                </span>
-                <button className="text-red-300 hover:underline" onClick={() => removeItem(id)}>{t('Remover')}</button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="rounded-xl border border-panel-border bg-panel-card p-5">
-        <h4 className="font-medium">{t('Mod IDs e ordem de carregamento ({count})', { count: modIds.length })}</h4>
-        <p className="mt-1 text-xs text-gray-400">{t('O jogo carrega os mods nesta ordem. Coloque primeiro as bibliotecas das quais outros mods dependem.')}</p>
-        {modIds.length === 0 ? <p className="mt-2 text-sm text-gray-400">{t('Nenhum mod ativo.')}</p> : (
-          <ol className="mt-3 divide-y divide-panel-border">
-            {modIds.map((mod, index) => (
-              <li key={mod} className="flex items-center justify-between gap-2 py-1.5 text-sm">
-                <span className="min-w-0 truncate"><span className="mr-2 text-xs text-gray-500">{index + 1}</span>{mod}</span>
-                <span className="flex shrink-0 gap-2 text-xs">
-                  <button aria-label={t('Subir {mod}', { mod })} disabled={index === 0} className="hover:underline disabled:opacity-30" onClick={() => move(index, -1)}>{t('Subir')}</button>
-                  <button aria-label={t('Descer {mod}', { mod })} disabled={index === modIds.length - 1} className="hover:underline disabled:opacity-30" onClick={() => move(index, 1)}>{t('Descer')}</button>
-                  <button aria-label={t('Remover {mod}', { mod })} className="text-red-300 hover:underline" onClick={() => setModIds((current) => current.filter((value) => value !== mod))}>{t('Remover')}</button>
-                </span>
-              </li>
-            ))}
-          </ol>
-        )}
-        <form className="mt-3 flex flex-wrap gap-2" onSubmit={addManual}>
-          <label className="sr-only" htmlFor="manual-mod">{t('Mod ID')}</label>
-          <input id="manual-mod" value={manualMod} onChange={(event) => setManualMod(event.target.value)} maxLength={128}
-            className="min-w-0 flex-1 rounded-lg border border-panel-border bg-panel-dark px-3 py-2 text-sm" placeholder={t('Adicionar um Mod ID manualmente')} />
-          <button className="button button-secondary" disabled={!manualMod.trim() || manualMod.includes(';')}>{t('Adicionar')}</button>
-        </form>
-      </section>
+      <WorkshopDetails item={detail && { ...detail, modIds: uniqueValues([...detail.modIds, ...(diskMods[detail.workshopId] ?? [])]) }}
+        configured={!!detail && configured.has(detail.workshopId)} canEdit={canEdit} onClose={() => setDetail(null)}
+        onSelect={(item) => { setSelected((current) => new Map(current).set(item.workshopId, item)); setDetail(null) }} />
     </div>
   )
 }
 
-function ItemCard({ item, added, onAdd }: { item: WorkshopItem; added: boolean; onAdd: () => void }) {
-  const { t } = useI18n()
-  return (
-    <li className="flex gap-3 rounded-lg border border-panel-border p-3">
-      {item.image && <img src={item.image} alt="" loading="lazy" className="h-16 w-16 shrink-0 rounded object-cover" />}
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{item.name}</p>
-        <p className="text-xs text-gray-400">
-          {item.workshopId}{item.subscriptions !== null ? ` · ${t('{count} inscritos', { count: formatNumber(item.subscriptions) })}` : ''}{item.tags.length ? ` · ${item.tags.slice(0, 4).join(', ')}` : ''}
-        </p>
-        <p className="mt-1 line-clamp-2 text-xs text-gray-300">{item.description}</p>
-        <p className={`mt-1 text-xs ${item.modIds.length ? 'text-emerald-300' : 'text-amber-300'}`}>
-          {item.modIds.length ? t('Mod ID: {v1} · {v2}', { v1: item.modIds.join(', '), v2: t(sourceLabel[item.modIdSource]) }) : t('Mod ID não detectado: adicione-o manualmente depois de incluir o item.')}
-        </p>
-      </div>
-      <button className="button button-secondary self-start" disabled={added} onClick={onAdd}>{added ? t('Adicionado') : t('Adicionar')}</button>
-    </li>
-  )
-}
+const uniqueById = (items: WorkshopItem[]) => Array.from(new Map(items.map((item) => [item.workshopId, item])).values())

@@ -5,6 +5,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:5000
       AllowedHosts: ${PANEL_HOST:?Set PANEL_HOST to the public DNS name}
+      Database__Provider: ${DATABASE_PROVIDER:-SqlServer}
       Database__ConnectionStringFile: /run/secrets/database_connection
       Jwt__KeyFile: /run/secrets/jwt_key
       Security__DataProtectionKeyDirectory: /var/lib/arcadenode/keys
@@ -86,6 +87,7 @@ services:
     command: [--migrate]
     environment:
       ASPNETCORE_ENVIRONMENT: Production
+      Database__Provider: ${DATABASE_PROVIDER:-SqlServer}
       Database__ConnectionStringFile: /run/secrets/migration_connection
       Seed__AdminPasswordFile: /run/secrets/admin_password
       Seed__AdminUsername: ${ARCADENODE_BOOTSTRAP_USERNAME:-admin}

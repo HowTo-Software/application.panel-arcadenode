@@ -2,6 +2,7 @@ import { useState } from 'react'
 
 import { NodeReservationForm } from '@/components/NodeReservationForm'
 import { NodeAllocationsCard } from '@/components/NodeAllocationsCard'
+import { NodePublicAddressForm } from '@/components/NodePublicAddressForm'
 import { NodeHardwareCard } from '@/components/NodeHardwareCard'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
@@ -138,6 +139,7 @@ export default function Nodes() {
     const cleanedData: CreateNodeRequest = {
       name: data.name,
       fqdn: data.fqdn,
+      publicAddress: data.publicAddress?.trim() || undefined,
       description: data.description || undefined,
       daemonPort: isNaN(data.daemonPort as number)
         ? 8080
@@ -267,12 +269,16 @@ export default function Nodes() {
                   <summary className="cursor-pointer text-gray-300">{t('Reserva da máquina')}</summary>
                   <div className="mt-2"><NodeReservationForm key={`${node.reservedMemory}:${node.reservedDisk}`} nodeId={node.id} memory={node.reservedMemory ?? 0} disk={node.reservedDisk ?? 0} /></div>
                 </details>
+                <details className="rounded-lg border border-panel-border px-3 py-2">
+                  <summary className="cursor-pointer text-gray-300">{t('Endereço público')}</summary>
+                  <div className="mt-2"><NodePublicAddressForm key={node.publicAddress ?? ''} nodeId={node.id} fqdn={node.fqdn} value={node.publicAddress} /></div>
+                </details>
                 <details className="rounded-lg border border-panel-border px-3 py-2" onToggle={(event) => {
                   const open = (event.currentTarget as HTMLDetailsElement).open
                   setAllocationsOpen((current) => ({ ...current, [node.id]: open }))
                 }}>
                   <summary className="cursor-pointer text-gray-300">{t('Portas do nó')}</summary>
-                  {allocationsOpen[node.id] && <div className="mt-2"><NodeAllocationsCard nodeId={node.id} /></div>}
+                  {allocationsOpen[node.id] && <div className="mt-2"><NodeAllocationsCard nodeId={node.id} bindAddress={node.bindAddress} publicAddress={node.publicAddress} /></div>}
                 </details>
                 <div className="flex justify-between">
                   <span className="text-gray-400">{t('Servidores')}</span>
@@ -379,6 +385,17 @@ export default function Nodes() {
                     {errors.fqdn.message}
                   </p>
                 )}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-300 mb-1">{t('Endereço público (opcional)')}</label>
+                <input
+                  type="text"
+                  {...register('publicAddress')}
+                  className="w-full px-4 py-2 bg-panel-dark border border-panel-border rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  placeholder={t('jogar.exemplo.com ou 203.0.113.10')}
+                />
+                <p className="mt-1 text-xs text-gray-400">{t('É o que os jogadores veem no lugar do endereço da máquina. Cada porta pode ter o seu próprio endereço.')}</p>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
