@@ -63,7 +63,7 @@ class GuardTests(unittest.TestCase):
             service.tick(second * 5, sample((second - 1) * 100_000, {SOURCE: (second - 1) * 100_000}),
                          sample(second * 100_000, {SOURCE: second * 100_000}), 5)
         self.assertEqual([e["type"] for e in service.events], ["start"])
-        self.assertEqual(service.events[0]["sources"][0], {"ip": SOURCE, "pps": 20000, "port": 16261})
+        self.assertEqual(service.events[0]["sources"][0], {"ip": SOURCE, "pps": 20000, "port": 16261, "blocked": False})
         self.assertFalse(service.firewall.blocked)
 
     def test_enforce_blocks_only_the_loud_source_after_two_samples(self):
