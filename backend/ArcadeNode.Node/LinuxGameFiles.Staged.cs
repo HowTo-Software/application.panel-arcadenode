@@ -94,7 +94,16 @@ public sealed partial class LinuxGameFiles
                 staged.SetUnixFileMode((UnixFileMode)Convert.ToInt32(current.Mode, 8));
             }
             token.ThrowIfCancellationRequested();
-            if (RenameNoReplaceNative(directory, DataName(sessionId), directory, name, 0) != 0) throw OpenFailure();
+            try
+            {
+                var stagedPath = Path.Combine(relativePath.Length == 0 ? "." : ValidatePath(relativePath), "..", DataName(sessionId));
+                var targetPath = relativePath.Length == 0 ? "." : ValidatePath(relativePath);
+                File.Move(stagedPath, targetPath, overwrite: true);
+            }
+            catch (IOException)
+            {
+                throw OpenFailure();
+            }
             return true;
         }
         finally { _edits.Release(); }
