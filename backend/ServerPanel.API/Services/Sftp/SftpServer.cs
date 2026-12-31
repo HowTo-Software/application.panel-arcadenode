@@ -75,7 +75,11 @@ public sealed class SftpServer(SftpOptions options, IServiceScopeFactory scopes,
             }
         }
         catch (OperationCanceledException) { }
-        finally { listener.Stop(); }
+        finally
+        {
+            listener.Stop();
+            listener.Dispose();
+        }
     }
 
     private sealed record IKeyPairHolder(Microsoft.DevTunnels.Ssh.Algorithms.IKeyPair Key);
