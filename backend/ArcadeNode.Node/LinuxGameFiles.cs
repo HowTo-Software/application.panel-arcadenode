@@ -817,7 +817,7 @@ public sealed partial class LinuxGameFiles : IDisposable
                 {
                     file.SetUnixFileMode((UnixFileMode)(info.Mode & PermissionBits));
                 }
-                catch
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     throw OpenFailure();
                 }
